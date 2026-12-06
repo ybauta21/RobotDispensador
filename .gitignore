@@ -1,0 +1,12 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+# PlatformIO
+.pio/
+# Editor / SO
+.vscode/
+Thumbs.db
+# Documentos confidenciales
+*Convenio*

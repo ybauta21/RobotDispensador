@@ -1,0 +1,2 @@
+{"id":20,"cmd":"motor_to","pos":3}
+{"id":20,"status":"error","code":"LIMIT_TIMEOUT"}

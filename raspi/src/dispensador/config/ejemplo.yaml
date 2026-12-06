@@ -1,0 +1,7 @@
+# Ejemplo de configuración
+placas:
+  - id: placa1
+    puerto: /dev/ttyUSB0
+productos:
+  producto_a: { placa: placa1, posicion: 1 }
+  producto_b: { placa: placa1, posicion: 2 }
