@@ -1,23 +1,25 @@
-# RobotDispensador
+# RobotDispensador — Argos, módulo de cajón
 
-Una Raspberry Pi recibe comandos de alto nivel ("despachar producto X"), los traduce a acciones concretas y se las ordena a una o más placas ESP32 conectadas por USB serie.
+Firmware del **módulo de electrónica del cajón** de Argos (Synexia), un carro dispensador seguro de medicación hospitalaria. Hay un controlador por carro, una Raspberry Pi con pantalla táctil, que corre la aplicación y ordena a un módulo ESP32 por cajón. Cada módulo maneja hasta 6 ADU: motor del tambor, barrera IR del puerto, balanza, traba del casete, luces, cerradura y tope del cajón.
 
 ```
-Sistema externo ──(API)──> Raspberry Pi ──(USB serie, JSON)──> ESP32 ──> motores / solenoides / sensores
+Backend/portal (nube) ⇄ Raspberry Pi (app) ──USB serie, JSON por línea──> ESP32 por cajón ──> ADU (motor, sensores, balanza, luces)
 ```
+
+La especificación vigente es **firmware v1.5** + **funcional de software v2.3** (en `docs/componentes/`). El resumen del sistema está en `CLAUDE.md`.
 
 ## Estructura
 
 | Carpeta | Contenido |
 |---|---|
-| `docs/componentes/` | Fotos de la placa y funciones de cada componente |
-| `docs/` | Arquitectura, hardware, pinout y decisiones de diseño |
-| `docs/protocolo/` | **Contrato** Raspi ↔ ESP32: comandos, respuestas y errores |
-| `firmware/esp32-dispensador/` | Firmware del ESP32 (VS Code + pioarduino / Arduino) |
-| `raspi/` | Aplicación de la Raspberry Pi (Python): API, orquestador, comunicación con placas y simulador |
+| `docs/componentes/` | Specs del cliente (`.docx` + `.md`) y documentos de trabajo `Argos_*` (plan, protocolo detallado, diseño, mapa de pines, kit) |
+| `docs/protocolo/` | **Contrato** controlador ↔ módulo: órdenes, eventos, motivos y ejemplos |
+| `docs/decisiones/` | Registro de decisiones de diseño |
+| `firmware/esp32-dispensador/` | Firmware del ESP32 (VS Code + pioarduino / PlatformIO). El simulador para PC del hito 1 se compila desde la misma lógica (propuesta) |
+| `raspi/` | Aplicación de la Raspberry Pi (Python + FastAPI), hoy un esqueleto. La app la gobierna la spec de software v2.3 |
 | `deploy/` | Instalación en la Raspi: servicio systemd y binarios de firmware versionados |
-| `scripts/` | Utilidades: instalar esptool, flashear placas, listar puertos, etc. |
+| `scripts/` | Utilidades: esptool, flasheo, puertos |
 
 ## Regla principal
 
-El ESP32 ejecuta acciones simples y se protege a sí mismo. La lógica de negocio vive en la Raspi. Lo único que comparten es `docs/protocolo/`.
+El firmware no conoce drogas, pacientes, usuarios ni permisos: solo posiciones físicas, gramos y tiempos. Ejecuta órdenes simples, se protege a sí mismo y **lo entregado lo confirman los sensores** (microswitch del tambor + barrera del puerto), nunca el motor ni la orden. La lógica clínica vive en el controlador. Lo único que comparten es `docs/protocolo/`.

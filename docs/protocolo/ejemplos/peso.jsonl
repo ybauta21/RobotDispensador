@@ -1,0 +1,2 @@
+{"op":"b1","cmd":"adu.peso","cajon":1,"adu":2,"muestras":20}
+{"op":"b1","cajon":1,"estado":"ok","peso_g":512.4,"estable":true,"dispersion_g":0.21,"muestras_validas":19}

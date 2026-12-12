@@ -1,0 +1,8 @@
+{"evento":"modulo.arranque","cajon":1,"version":"1.5.0","causa":"encendido","arranque_id":57,"seq":1,"t_ms":412}
+{"op":"d0001","cmd":"adu.entregar","cajon":1,"adu":2,"cantidad":1}
+{"op":"d0001","cajon":1,"estado":"error","motivo":"estado_no_leido"}
+{"op":"d0002","cmd":"estado","cajon":1}
+{"op":"d0002","cajon":1,"estado":"ok","modo":"operativo","cajon_estado":"cerrado","tope":"puesto","op_en_curso":null,"adus":[{"adu":2,"casete":true,"peso_g":512.4,"estable":true,"puerto":"libre","tambor_en_reposo":false,"en_servicio":true,"motivo_fuera":null}]}
+{"op":"d0003","cmd":"adu.reposo","cajon":1,"adu":2}
+{"op":"d0003","cajon":1,"estado":"aceptada"}
+{"op":"d0003","cajon":1,"estado":"ok","llego_al_puerto":false,"t_vuelta_ms":2105,"seq":2,"t_ms":9880}

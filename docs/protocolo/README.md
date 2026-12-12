@@ -1,27 +1,22 @@
-# Protocolo Raspi ↔ ESP32
+# Protocolo controlador (Raspi) ↔ módulo de cajón (ESP32)
 
-Contrato entre los dos programas. **Cualquier cambio se hace acá primero**, y después en el firmware y en la Raspi.
+Contrato entre los dos programas. **Cualquier cambio se hace acá primero**, y después en el firmware, el simulador y la Raspi.
 
-## Formato
-- JSON, un mensaje por línea (`\n`), 115200 baudios.
-- Toda petición lleva `id`, y la respuesta devuelve el mismo `id`.
-- Respuesta: `status` = `ok` | `error`. Si es error, también `code`.
+## Fuentes
 
-## Comandos (borrador)
+| Documento | Qué define |
+| --- | --- |
+| `docs/componentes/Argos_Especificacion_Firmware_Modulo_Cajon_v1.5` §4, §5, §6 y §10 | Especificación del cliente: medio, órdenes, eventos, parámetros y reglas |
+| `docs/componentes/Argos_Protocolo_Detallado_v0.2.md` | **Formato JSON exacto** propuesto (base del anexo del hito 1): campos, motivos, tabla de aceptación y nombres de parámetros |
 
-| cmd | Parámetros | Respuesta ok | Descripción |
-|---|---|---|---|
-| `version` | — | `fw`, `board_id` | Versión de firmware e identificador de la placa |
-| `ping` | — | — | Verificar que la placa responde |
-| `motor_home` | — | — | Llevar el mecanismo a la posición de inicio |
-| `motor_to` | `pos` | — | Mover hasta el final de carrera `pos` |
-| `solenoid` | `ms` | — | Activar el solenoide `ms` milisegundos (con tope máximo) |
-| `relay` | `ch`, `on` | — | Activar o desactivar un canal de relé |
-| `read_weight` | — | `grams` | Leer la celda de carga |
-| `read_sensors` | — | `limits`, `ir` | Estado de finales de carrera y sensores IR |
-| `tare` | — | — | Poner la balanza en cero |
+El borrador anterior (`id`/`cmd`/`status`, con `motor_to`, `solenoid` y `read_weight`) quedó **obsoleto** con la spec v1.5.
 
-## Códigos de error (borrador)
-`UNKNOWN_CMD`, `BAD_PARAMS`, `BUSY`, `LIMIT_TIMEOUT`, `SENSOR_FAIL`, `SAFETY_STOP`
+## Resumen
+
+- USB serie 115200 8N1 (después RS-485), un JSON por línea en UTF-8.
+- Toda orden lleva `op` (único, lo genera el controlador), `cmd` y `cajon`. Las respuestas repiten `op`, y `estado` es `aceptada`, `ok`, `parcial` o `error` (con `motivo`).
+- Órdenes largas (`adu.entregar`, `adu.vaciar`, `adu.reposo`): `aceptada` inmediata, después eventos y un resultado final con el mismo `op`.
+- Los eventos llevan `seq`, `t_ms` y (`arranque_id` en el arranque). Se guardan en una cola de ≥ 256 hasta `eventos.ack`, y se recuperan con `eventos.pendientes`.
+- `ping` cada 2 s. Sin órdenes válidas durante 6 s, el módulo pasa a estado seguro.
 
 Ver ejemplos en `ejemplos/`.

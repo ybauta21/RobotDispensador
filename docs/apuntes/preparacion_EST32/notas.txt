@@ -1,0 +1,10 @@
+el equipo tiene un firmawere llamado AT.
+De los dos botones 
+   BOOT             EN
+ [botón]  [USB-C]  [botón]
+     ───────────────┐
+    │    HW-395     │
+    │   ESP32-32D   │
+
+Un botón es EN (o RST): reinicia la placa.
+El otro es BOOT (o IO0): solo actúa durante el arranque.

@@ -1,0 +1,9 @@
+{"op":"a7f3c2","cmd":"adu.entregar","cajon":1,"adu":2,"cantidad":2,"color":[255,200,0,0]}
+{"op":"a7f3c2","cajon":1,"estado":"aceptada"}
+{"evento":"adu.unidad_en_puerto","op":"a7f3c2","cajon":1,"adu":2,"n":1,"t_vuelta_ms":4310,"pwm":70,"delta_g":30.6,"seq":412,"t_ms":88123}
+{"evento":"adu.unidad_entregada","op":"a7f3c2","cajon":1,"adu":2,"n":1,"t_retiro_ms":6420,"seq":414,"t_ms":94543}
+{"evento":"adu.unidad_en_puerto","op":"a7f3c2","cajon":1,"adu":2,"n":2,"t_vuelta_ms":4295,"pwm":70,"delta_g":24.8,"seq":415,"t_ms":100002}
+{"evento":"adu.unidad_entregada","op":"a7f3c2","cajon":1,"adu":2,"n":2,"t_retiro_ms":2210,"seq":416,"t_ms":102212}
+{"op":"a7f3c2","cajon":1,"estado":"ok","entregadas":2,"en_puerto":0,"vueltas_vacias":0,"peso_inicial_g":574.3,"peso_final_g":518.9,"seq":417,"t_ms":102215}
+{"op":"a7f3c5","cmd":"eventos.ack","cajon":1,"hasta_seq":417}
+{"op":"a7f3c5","cajon":1,"estado":"ok","sin_ack":0}
