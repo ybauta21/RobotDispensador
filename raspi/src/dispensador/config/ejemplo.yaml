@@ -1,7 +1,17 @@
-# Ejemplo de configuración
-placas:
-  - id: placa1
-    puerto: /dev/ttyUSB0
-productos:
-  producto_a: { placa: placa1, posicion: 1 }
-  producto_b: { placa: placa1, posicion: 2 }
+# Ejemplo de configuración de un carro (plan 01; se completa en los planes 02 a 05).
+# Un módulo ESP32 por ADU (decisión 004). El de la ADU 1 maneja además el cajón (rol_cajon).
+# Cada módulo se conecta por `serie` (USB) o por `tcp` (simulador).
+# En la Raspi conviene usar /dev/serial/by-id/...: la identidad real se verifica con `ping`.
+carro: carro-1
+cajones:
+  - cajon: 1
+    modulos:
+      - { adu: 1, serie: /dev/serial/by-id/usb-ADU1, rol_cajon: true }
+      - { adu: 2, serie: /dev/serial/by-id/usb-ADU2 }
+      - { adu: 3, serie: /dev/serial/by-id/usb-ADU3 }
+  # Con el simulador (python sim/cajon.py, en firmware/esp32-dispensador):
+  - cajon: 2
+    modulos:
+      - { adu: 1, tcp: "localhost:7011", rol_cajon: true }
+      - { adu: 2, tcp: "localhost:7012" }
+      - { adu: 3, tcp: "localhost:7013" }

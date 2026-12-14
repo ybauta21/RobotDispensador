@@ -1,0 +1,3 @@
+# Finales de línea fijos para scripts (sim.sh corre en WSL/Linux)
+*.sh  text eol=lf
+*.bat text eol=crlf

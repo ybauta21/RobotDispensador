@@ -8,6 +8,7 @@ dependencies = [
     "uvicorn",
     "pydantic",
     "pyyaml",
+    "prompt_toolkit",
 ]
 
 [project.optional-dependencies]
