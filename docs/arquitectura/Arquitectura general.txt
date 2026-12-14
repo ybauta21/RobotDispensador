@@ -1,0 +1,51 @@
+Arquitectura general 
+Argos es un ADM (Automated Dispensing Machine) pensado para bloques quirujicos.
+Cada ADM(Maquina) tiene 6 Gavetas
+Cada Gaveta tiene 4 o 6 ADU 
+Cada ADU Representa un Circuito y es controlado por un ESP32 (Un ESP32 puede controlar varios ADU pero por ahora solo va a controlar 1)
+
+Los componentes de software que tiene son:
+
+Argos-Firmware: 
+	-Corre en la ESP32 
+	-controla el hardware
+	-Abre cajone
+	-Reporta estado a la Raspi
+	-Controla que el hardware este en estado seguro
+	-...
+
+Argos-Raspi: 
+	-Corre en la raspi
+	-Uno por cada ADM
+	-Es la interfaz de la ADM
+	-Interactua con ESP32 y controla el estado de cada ADU.
+	-Los doctores inteactuan con ella para solicitarles medicamento.
+	-Los encaragdos interctuan con ella para llenar los medicamentos
+	-Conoce que ADU contiene que medicamento.
+    -Se conecta con Argos-Server para configurarse
+    -Se conecta con Argos-Server para reportar estado de la Maquina, medicamentos que contiene, cantidades, otras metricas
+    -
+	
+Argos-Server:
+	Sistema controlador de ADM
+	Configura las ADM, Habilita, deshabilita, etc.
+	Gestiona los medicos,encargados, turnos.
+	Gestiona los accesos
+	Almacena los movimientos de cada maquina(trazabilidad)
+	Alarma ante usos indebidos
+
+
+Argos-Fronted:
+	Gestiona los Hospitales
+	Gestiona los bloks
+	Gestiona los Medicos, Enfermeros(Personas sacan medicina del equipo)
+	Gestiona los Encargados (Persona que rellena los ADU)
+    Busca ADM por hostitales y bloques
+    Muestra detalles del ADM, estado actual de cada ADU, cantidad unidades-
+    Muestra la lista de ADM y su estado, alarmando cuando algo no esta bien.
+    Muestras las raspi huerfanas(Se conectan pero no tienen creada configuracion)
+    Crea configuraciones
+    Asigna configuracion a una ADM.
+    Asigna Hospital y Block a una ADM
+    
+

@@ -3,9 +3,11 @@ Description=RobotDispensador
 After=network.target
 
 [Service]
+User=pi
 WorkingDirectory=/opt/dispensador
 ExecStart=/opt/dispensador/.venv/bin/uvicorn dispensador.api.main:app --host 0.0.0.0 --port 8000
 Restart=always
+RestartSec=5
 
 [Install]
 WantedBy=multi-user.target

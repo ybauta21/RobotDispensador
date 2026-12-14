@@ -1,8 +1,25 @@
 # Documentación
 
-- `cliente/`: documentación y especificaciones recibidas del cliente
-- `componentes/`: fotos de la placa y función de cada componente (`funciones-componentes.md`)
-- `protocolo/`: contrato Raspi ↔ ESP32, con comandos, respuestas, errores y ejemplos
-- `hardware/`: pinout, esquemas y especificación de la placa cuando llegue
-- `decisiones/`: registro de decisiones de diseño (`001-usb-serie.md`, `002-lenguajes.md`, ...)
-- `arquitectura.md`: visión general del sistema (pendiente)
+- `componentes/`: especificaciones del cliente y documentos de trabajo
+  - **Vigentes del cliente:**
+    - `Argos_Especificacion_Firmware_Modulo_Cajon_v1.5` (`.docx` y `.md`)
+    - `ARGOS_Especificacion_Funcional_Software_v2.3` (`.docx` y `.md`)
+  - **De trabajo, al día con la v1.5:**
+    - `Argos_Plan_Desarrollo_v1.5`
+    - `Argos_Protocolo_Detallado_v0.2`
+    - `Argos_Diseno_Firmware_v0.2`
+    - `Argos_Mapa_Pines_v0.3` (MVP, un ESP32 por ADU; la `v0.2` queda como variante de un ESP32 por cajón)
+    - `Argos_Relevamiento_Kit`
+    - `Argos_Planilla_Mediciones_E0`
+  - **Históricos (sobre la v1.1):**
+    - `Argos_Especificacion_Firmware_Modulo_Cajon_v1.1`
+    - `Argos_Observaciones_v1.1`
+    - `Argos_Consultas_Synexia`
+    - `*_v0.1` y `Plan_Desarrollo_v1.1`
+  - Fotos del kit y `funciones-componentes.md`.
+- `protocolo/`: contrato controlador ↔ módulo, con resumen y ejemplos. El formato detallado está en `componentes/Argos_Protocolo_Detallado_v0.2.md`.
+- `planes/`: plan de desarrollo incremental. `00_Plan_General.md` orquesta 19 planes por funcionalidad (`01_...` a `19_...`), cada uno con tareas de firmware, simulador y Raspi y su validación manual en banco. Las sesiones de validación van en `planes/validaciones/`.
+- `decisiones/`: registro de decisiones de diseño (`001-usb-serie.md`, `002-lenguajes.md`, `003-formato-protocolo.md`, `004-esp32-por-adu.md`).
+- `arquitectura/`: `Arquitectura general.txt` (visión general de los componentes Firmware, Raspi, Server y Frontend). El diseño v0.1 con WiFi/TCP es **obsoleto** (reemplazado por `Argos_Diseno_Firmware_v0.2`).
+- `apuntes/`: notas de instalación de la Raspi y preparación del ESP32.
+- `hardware/`: pinout y esquemas definitivos cuando se aprueben (hoy la propuesta está en `Argos_Mapa_Pines_v0.3`).
