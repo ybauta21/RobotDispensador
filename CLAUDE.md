@@ -12,7 +12,7 @@ Rol del desarrollador en este repo: **programador externo del firmware del módu
 |---|---|
 | `Argos_Especificacion_Firmware_Modulo_Cajon_v1.5.docx` (+ `.md` convertido) | **Vigente.** Interfaz con el módulo y firmware |
 | `ARGOS_Especificacion_Funcional_Software_v2.3.docx` (+ `.md` convertido) | **Vigente.** App de la Raspi, backend y portal web |
-| `Argos_Plan_Desarrollo_v1.5`, `Argos_Protocolo_Detallado_v0.2`, `Argos_Diseno_Firmware_v0.2`, `Argos_Mapa_Pines_v0.2`, `Argos_Relevamiento_Kit`, `Argos_Planilla_Mediciones_E0` | Docs de trabajo propios **al día con la v1.5** (11/12/2026). Lo marcado "(propuesta)" falta acordarlo con Synexia |
+| `Argos_Plan_Desarrollo_v1.5`, `Argos_Protocolo_Detallado_v0.2`, `Argos_Diseno_Firmware_v0.2`, `Argos_Mapa_Pines_v0.3` (MVP; la v0.2 es la variante de 1 ESP32 por cajón), `Argos_Relevamiento_Kit`, `Argos_Planilla_Mediciones_E0` | Docs de trabajo propios **al día con la v1.5** (11/12/2026). Lo marcado "(propuesta)" falta acordarlo con Synexia |
 | `Argos_Especificacion_Firmware_Modulo_Cajon_v1.1.md`, `Argos_Observaciones_v1.1`, `Argos_Consultas_Synexia`, `*_v0.1`, `Plan_Desarrollo_v1.1` | Históricos (sobre la v1.1) |
 
 Nota: la fw v1.5 cita la "funcional v2.1"; la vigente es la v2.3.
@@ -22,7 +22,7 @@ Nota: la fw v1.5 cita la "funcional v2.1"; la vigente es la v2.3.
 Backend + portal web (nube) ⇄ Controlador: Raspberry Pi + pantalla táctil (1 por carro)
                                    │ USB serie 115200 8N1, JSON por línea (después RS-485)
                                    ▼
-                         Módulo de cajón: ESP32 DevKit 38 pines (1 por cajón)
+                         Módulo de cajón: ESP32 DevKit 38 pines (spec: 1 por cajón; MVP: 1 por ADU)
                                    │ conector Micro-Fit de 16 vías por ADU
                                    ▼
                          ADU (hasta 6 por cajón, 3 en el prototipo; sin MCU) + casete removible
@@ -30,6 +30,26 @@ Backend + portal web (nube) ⇄ Controlador: Raspberry Pi + pantalla táctil (1 
 - **Regla de frontera:** el firmware no conoce drogas, pacientes, usuarios, permisos ni pesos de presentaciones. Solo conoce posiciones (cajón, ADU 1–6 de izq. a der.), gramos y tiempos. Las decisiones clínicas y de autorización las toma el controlador.
 - La UPS (APC BR900MI, por USB) y el acelerómetro ADXL343 van al controlador, no al módulo.
 - Sin energía, todo queda trabado: no hay apertura de emergencia (decisión de producto).
+
+### Visión general del producto (`docs/arquitectura/Arquitectura general.txt`, nota propia)
+Argos es un **ADM** (Automated Dispensing Machine) para blocks quirúrgicos. Cada ADM (máquina/carro) tiene **6 gavetas** (cajones) con **4 o 6 ADU** cada una.
+
+| Componente | Dónde corre | Responsabilidades |
+|---|---|---|
+| **Argos-Firmware** | ESP32 | Controla el hardware, abre cajones, reporta estado a la Raspi, mantiene el hardware en estado seguro |
+| **Argos-Raspi** | Raspberry Pi, una por ADM | Interfaz de la máquina. Habla con los ESP32 y controla el estado de cada ADU. Médicos/enfermeros piden medicación; encargados reponen. Sabe qué medicamento hay en cada ADU. Se configura desde Argos-Server y le reporta estado, medicamentos, cantidades y métricas |
+| **Argos-Server** | Nube | Controlador de las ADM: configura, habilita/deshabilita. Gestiona médicos, encargados, turnos y accesos. Guarda los movimientos de cada máquina (trazabilidad). Alarma ante usos indebidos |
+| **Argos-Frontend** | Nube (portal web) | Gestiona hospitales, blocks, médicos/enfermeros (retiran) y encargados (reponen). Busca ADM por hospital y block. Detalle de ADM y estado/unidades por ADU. Lista de ADM con alarmas. Muestra Raspi **huérfanas** (conectadas sin configuración), crea configuraciones y las asigna a una ADM, junto con hospital y block |
+
+**Decisión MVP (13/12/2026, `docs/decisiones/004`): un ESP32 por ADU.** Se aparta de la fw v1.5 (un ESP32 por cajón con hasta 6 ADU); falta acordarlo con Synexia. Ya bajada a los docs de trabajo (mapa v0.3, protocolo y diseño v0.2 revisados, planes 00–19):
+- **Rol de cajón:** el ESP32 de la ADU 1 maneja además cerradura, pestillo, cajón cerrado, "pasó el tope" y LED del frente. Mismo firmware; se activa con `rol_cajon` en NVS.
+- **Enlace:** un USB por ESP32 (hub). La Raspi identifica cada módulo por `cajon`/`adu` en `ping`, no por el puerto. RS-485 después.
+- **Protocolo:** se mantienen `cajon` + `adu`; las respuestas suman `adu`; `cantidad_adu` → `adu` + `rol_cajon`; motivo nuevo `no_soportada`; sin `i2c`/`expansores`.
+- **Coordinación:** `ocupado` es por módulo; entre ADU del mismo cajón la Raspi no manda dos movimientos a la vez (y así gira un motor por vez). `desde_mov_cajon_ms` lo calcula la Raspi para las ADU sin el rol.
+- **Riesgos:** diafonía IR entre ADU vecinas (verificar en banco); pruebas de aceptación de `ocupado` con ADU distintas.
+- Las secciones de hardware de abajo describen la spec; en el MVP no hay MCP23017, PWM común ni SCK común (todo directo, mapa v0.3).
+
+**Discrepancia abierta:** la nota dice 4 o 6 ADU por gaveta; la fw v1.5 dice hasta 6 (3 en el piloto).
 
 ## Hardware por ADU
 - **Motor:** N20 12 V de 400 rpm, con sinfín autobloqueante 20:1 → L298N (IN1/IN2 por MCP23017 y un PWM común por cajón; gira un motor por vez). PWM inicial 70 %, objetivo 4,3 s/vuelta (14 rpm).
@@ -84,12 +104,21 @@ Atasco: no arrancó (1,5 s) o no volvió al reposo (7 s) → reversa de 1 s → 
 - Tras un corte de energía, la app compara gramos contra gramos con `adu.peso`.
 
 ## Decisiones propias del plan v1.5 (propuestas, sin aprobar por Synexia)
-- **Primero la lógica, después los drivers.** La lógica es C++ portable sobre un HAL; el simulador del hito 1 es el mismo código compilado para PC (`native`), con un HAL virtual y un canal de control para provocar fallas. Los drivers reales llegan en el hito 2.
-- **Mapa de pines v0.2:**
-  - GPIO 27 = portador de 38 kHz; GPIO 5 = INT de los MCP (wired-OR); GPIO 23 = LED del frente; GPIO 26 = habilitación general de actuadores.
-  - 3 MCP23017 con 2 ADU cada uno: pines 0–5 para la ADU, 7 para el /OE del emisor, 6 para las señales del cajón.
-  - 74AHCT125 a 5 V para el portador (en lugar del 74HC125 que sugiere la spec).
+- **Lógica portable sobre un HAL, por rebanadas verticales** (`docs/planes/00`): cada plan suma lógica, driver, simulador y Raspi, y se valida en hardware. El simulador del hito 1 es el mismo código compilado para PC, con un HAL virtual y un canal de control para provocar fallas. Con este orden el H1 completo recién llega con el plan 17: acordarlo con Synexia o adelantar las tareas de simulador.
+- **Mapa de pines v0.3 (MVP, un ESP32 por ADU, todo directo):**
+  - ADU: PWM 25, IN1/IN2 18/19, tambor 34 (interrupción), Hall 35, receptor IR 27 (como en el kit), portador 38 kHz 13, HX711 DT/SCK 32/33, LED del puerto 4, solenoide 16, habilitación general 26.
+  - Cajón (solo ADU 1): cerradura 23 (relé del kit), pestillo 17, cajón cerrado 39, pasó el tope 36, LED del frente 22.
+  - 74AHCT125 a 5 V para el portador y los LED (en lugar del 74HC125 que sugiere la spec).
+  - La v0.2 (3 MCP23017, portador común en GPIO 27, INT en GPIO 5) queda como variante de un ESP32 por cajón.
 - **Fuera de servicio** persiste en NVS después de un reinicio.
+- **Formato y confiabilidad del protocolo** (`docs/decisiones/003`):
+  - NDJSON con un sufijo de CRC-16/CCITT-FALSE `*XXXX`; las líneas inválidas se descartan en silencio.
+  - JSON Schema por mensaje, y `protocolo` en `ping`.
+  - Confiabilidad de punta a punta, sin ACK/NAK por trama:
+    - órdenes con timeout de 500 ms y 3 reintentos con el mismo `op` (idempotente);
+    - eventos con `seq` y `ack`, y un hueco dispara `eventos.pendientes`;
+    - nunca se reintenta una orden de movimiento después de un `arranque_id` nuevo.
+  - Detalle en `Argos_Protocolo_Detallado_v0.2` §8.
 - **Colores** como lista `[r,g,b,w]`.
 
 ## Observaciones abiertas
@@ -97,7 +126,7 @@ Atasco: no arrancó (1,5 s) o no volvió al reposo (7 s) → reversa de 1 s → 
   - A2: op repetido con otros parámetros.
   - A5: puerto antes de la reversa.
   - B1: solenoide de 24 V.
-  - B2: RESET de los MCP / estado inicial.
+  - B2: RESET de los MCP / estado inicial (no aplica en el MVP sin expansores).
   - B5: 12 V del kit.
   - B10: consumo de los LED.
   - B11: polaridad de la cerradura.
@@ -105,10 +134,15 @@ Atasco: no arrancó (1,5 s) o no volvió al reposo (7 s) → reversa de 1 s → 
   - C7: evento de cajón que no se abrió.
   - Q16: quién hace la app.
   - Inconsistencia de la v1.5: `color:[r,g,b,w]` en los ejemplos vs. `r,g,b,w` sueltos en las tablas.
+- **Nuevas (12/12/2026, plan general §5):**
+  - `reinicio_externo`: el ESP32 clásico no distingue el botón EN de un encendido; se informa `encendido`.
+  - `cajon.abrir` con ranura propia, compatible con una entrega en curso (§7.5, prueba 9).
+  - `modulo.diagnostico` se atiende durante un movimiento.
 
 ## Código
 - `firmware/esp32-dispensador/`: PlatformIO/pioarduino (C++ Arduino).
 - `raspi/`: Python + FastAPI (`/health`), con `sim/`.
 - `deploy/`: systemd.
 - `docs/protocolo/README.md` está al día con la v1.5 (resumen y ejemplos `.jsonl`). El formato detallado está en `Argos_Protocolo_Detallado_v0.2`.
-- `docs/arquitectura/` (diseño WiFi/TCP v0.1) es obsoleto.
+- `docs/planes/`: plan incremental (`00_Plan_General.md` + 19 planes por funcionalidad con validación manual). Seguir ese orden al implementar.
+- `docs/arquitectura/`: el diseño WiFi/TCP v0.1 es obsoleto; `Arquitectura general.txt` es la visión general vigente de componentes (ver §Arquitectura).

@@ -10,6 +10,8 @@ Basado en la especificación de firmware v1.5. Reemplaza a la v0.1 (escrita sobr
 - Se agregan vigilancia en reposo, luz del frente, diagnóstico, contadores y el sensor de tope.
 - Se quita el vibrador.
 
+**Revisión del 13/12/2026: un ESP32 por ADU (decisión 004).** Cada módulo controla una ADU; el de la ADU 1 tiene además `rol_cajon` y maneja el cajón. Sin MCP23017 ni SCK común de balanzas (mapa de pines v0.3). La lógica sigue trabajando con una lista de ADU (de un elemento en el MVP), para poder volver a varias ADU por módulo sin rehacerla.
+
 ## 1. Capas y módulos
 
 ```
@@ -20,8 +22,8 @@ Basado en la especificación de firmware v1.5. Reemplaza a la v0.1 (escrita sobr
 │ HAL: interfaces Motor, Entradas, Barrera, Balanza, Salidas,   │
 │      Luces, Reloj, Almacen(NVS), Transporte                   │
 ├───────────────────────────────┬──────────────────────────────┤
-│ hal_esp32: MCP23017, LEDC,    │ hal_virtual: modelo físico   │
-│ HX711 (SCK común), NeoPixel,  │ de tambor/puerto/balanza/    │
+│ hal_esp32: GPIO directo, LEDC,│ hal_virtual: modelo físico   │
+│ HX711, NeoPixel (RMT),        │ de tambor/puerto/balanza/    │
 │ NVS, UART, watchdog/brownout  │ cajón + inyección de fallas  │
 └───────────────────────────────┴──────────────────────────────┘
 ```
@@ -31,32 +33,32 @@ Basado en la especificación de firmware v1.5. Reemplaza a la v0.1 (escrita sobr
 | `transporte` | Líneas por USB, serie virtual o TCP; RS-485 en el futuro. Lo único que cambia con el medio | E1 |
 | `protocolo` | Parseo y validación de órdenes; armado de respuestas y eventos (`seq`, `t_ms`, `arranque_id`) | E1 |
 | `cola_eventos` | Cola en RAM de ≥ 256, con `ack`, `pendientes` y `perdidos` | E3 |
-| `config` | Parámetros de §10 por cajón o por ADU; tara, escala, mínimo IR y contadores en NVS con versión de esquema | E2, E15 |
-| `operaciones` | Una operación de movimiento por cajón, últimos 16 `op` en RAM, abortar, tabla de órdenes aceptadas | E3 |
+| `config` | Parámetros de §10 del módulo (dirección `cajon`/`adu`, `rol_cajon`, parámetros de la ADU y, con el rol, del cajón); tara, escala, mínimo IR y contadores en NVS con versión de esquema | E2, E15 |
+| `operaciones` | Una operación de movimiento por módulo (la coordinación por cajón la hace la Raspi), últimos 16 `op` en RAM, abortar, tabla de órdenes aceptadas, verificación de la dirección `adu` | E3 |
 | `seguridad` | Señal de vida, estado seguro, `estado_no_leido`, tiempo máximo de cada actuador (§9.12) | E3, E6 |
 | `entrega` | §7.1 y §7.3: entregar y vaciar, evaluación con microswitch y barrera, espera de retiro y retiro tardío | E4 |
 | `tambor` | Vuelta, regulación de PWM, los dos tipos de atasco, reversa, `adu.reposo` | E4, E11 |
-| `puerto` | Barrera: lectura de a una ADU, 5 coincidencias, calibración, autoprueba de 3 pasos, degradación | E4, E9 |
+| `puerto` | Barrera: portador propio, 5 coincidencias, calibración, autoprueba de 3 pasos, degradación | E4, E9 |
 | `casete` | Hall, asentado, liberación con corte al salir el casete, retiro no autorizado | E4, E12 |
-| `cajon` | Cerradura (pulso o nivel), tope, "pasó el tope", luz del frente, cajón abierto excedido | E4, E12 |
-| `vigilancia` | §7.7: tambor movido, peso cambiado o inestable, cambios sin orden; marca del último movimiento del cajón | E4 |
-| `balanza` | HX711 con SCK común, mediana con descarte, estabilidad y saturación | E8 |
+| `cajon` | Solo con `rol_cajon`: cerradura (pulso o nivel), tope, "pasó el tope", luz del frente, cajón abierto excedido. Sin el rol, las órdenes `cajon.*` responden `no_soportada` | E4, E12 |
+| `vigilancia` | §7.7: tambor movido, peso cambiado o inestable, cambios sin orden; marca del último movimiento del cajón (solo con `rol_cajon`; para las demás ADU la calcula la Raspi) | E4 |
+| `balanza` | HX711 propio del módulo, mediana con descarte, estabilidad y saturación | E8 |
 | `luces` | SK6812 RGBW por ADU y del frente, con modos y período | E10 |
 | `diagnostico` | `modulo.diagnostico` sin mover nada | E15 |
-| `sim` (solo PC) | Ejecutable del simulador: varios cajones, canal de control para fallas y para simular al usuario | E5 |
+| `sim` (solo PC) | Ejecutable del simulador: un módulo virtual por ADU (cada uno en su puerto TCP), canal de control para fallas y para simular al usuario | E5 |
 
 **Reglas de diseño**
 
 - Un solo ciclo principal sin esperas bloqueantes. Las secuencias son máquinas de estados que avanzan con el reloj del HAL. En PC el reloj puede acelerarse para las pruebas.
 - Nadie acciona hardware salvo la capa HAL de salidas. Toda salida tiene tiempo máximo (§9.12), y el HAL la corta aunque la lógica falle.
 - La lógica no incluye `Arduino.h`: se prueba con `pio test -e native`.
-- La interrupción del MCP23017 (o un pin directo) captura el flanco del microswitch del tambor. El freno se aplica desde el manejador en ≤ 10 ms (§3.4), sin pasar por el ciclo principal.
+- Una interrupción en pin directo (GPIO 34) captura el flanco del microswitch del tambor. El freno se aplica desde el manejador en ≤ 10 ms (§3.4), sin pasar por el ciclo principal.
 - Watchdog de hardware y brownout activos. Ningún texto propio sale por el puerto del protocolo.
 - WiFi y BT apagados y sin inicializar (§9.10).
 
 **Librerías:**
-- Se mantienen ArduinoJson y Adafruit MCP23017.
-- La librería HX711 lee una balanza por vez y no sirve con SCK común: hace falta un driver propio que lea los N DT en paralelo.
+- Se mantiene ArduinoJson. Adafruit MCP23017 sale (sin expansores en el MVP).
+- Con un HX711 por módulo sirve una librería HX711 estándar; el driver propio para SCK común queda solo para la variante de varias ADU por módulo.
 - Se suman Adafruit NeoPixel para RGBW y LEDC (incluido en ESP32) para el portador.
 
 ## 2. Estados del módulo
@@ -86,7 +88,7 @@ Estado por ADU: `en_servicio` o `fuera_de_servicio(motivo)`, más `tambor_en_rep
 
 ```mermaid
 flowchart TD
-    A[Casete, ADU en servicio, tambor en reposo, puerto libre, sin movimiento en el cajón] -->|falla algo| X[Rechazar con motivo]
+    A[Casete, ADU en servicio, tambor en reposo, puerto libre, sin movimiento en el módulo] -->|falla algo| X[Rechazar con motivo]
     A --> S{Autoprueba de la barrera}
     S -->|falla| SF[sensor_falla, fuera de servicio, error]
     S --> C[Pesar P0, informativo]
@@ -139,7 +141,7 @@ flowchart TD
 ## 6. Simulador (hito 1)
 
 - Mismo binario lógico que el firmware, con `hal_virtual`.
-- **Transporte:** TCP (un puerto por cajón, o un puerto con varios cajones), o un par de puertos serie virtuales (com0com en Windows, `socat` en Linux).
+- **Transporte:** TCP, un puerto por módulo (por ADU), o un par de puertos serie virtuales por módulo (com0com en Windows, `socat` en Linux). Un lanzador arranca los módulos de un cajón (por ejemplo, 3 ADU en los puertos 7011 a 7013, el de la ADU 1 con `rol_cajon`).
 - **Modelo físico:**
   - tambor con duración de vuelta según el PWM;
   - casete con N unidades;
@@ -158,4 +160,4 @@ flowchart TD
 | Simulación | Escenarios completos y fallas de §11.1; las pruebas de aceptación que no dependen del hardware | PC, simulador + consola |
 | Componente | Cada driver con `servicio.probar` y `modulo.diagnostico` | Banco |
 | Secuencia | Entrega, vaciado y ciclo del casete | ADU real (hito 2) |
-| Aceptación | Las 37 pruebas de §11.3 | Cajón de 3 ADU (hito 3) |
+| Aceptación | Las 37 pruebas de §11.3 | Cajón de 3 ADU, con 3 módulos (hito 3) |

@@ -1,5 +1,7 @@
 # Argos: propuesta de mapa de pines (v0.2)
 
+> **13/12/2026:** para el MVP rige la **v0.3** (un ESP32 por ADU, decisión 004). Esta versión queda como variante de un ESP32 por cajón, la arquitectura de la spec v1.5.
+
 Basada en la especificación de firmware v1.5 (§3.3, §3.4, §3.5, §9.3) y en el cableado real del kit (`Argos_Relevamiento_Kit.md`). Reemplaza a la v0.1 (rev. 2), que estaba hecha para el TCRT5000 con multiplexor. Etapa E0 del plan v1.5.
 
 Está diseñada para 6 ADU; el prototipo de 3 usa el mismo mapa con menos componentes. **Es una propuesta de escritorio: no está probada ni aprobada por Synexia.** La tabla de pines y los circuitos de interfaz son entregables del hito 2. CONFIDENCIAL.
