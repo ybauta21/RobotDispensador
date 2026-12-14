@@ -1,39 +1,30 @@
-"""Punto de entrada: python -m dispensador.consola"""
+"""Punto de entrada: python -m dispensador.consola [--serie PUERTO ...] [--tcp HOST:PUERTO ...] [--log ARCHIVO]"""
 
 from __future__ import annotations
 
+import argparse
+import asyncio
 import sys
+from pathlib import Path
 
-from dispensador.consola import bienvenida, procesar
-
-
-def _leer_lineas():
-    """Con terminal usa prompt_toolkit (historial y edición); sin terminal, lee stdin línea a línea."""
-    if sys.stdin.isatty() and sys.stdout.isatty():
-        from prompt_toolkit import PromptSession
-
-        sesion = PromptSession()
-        while True:
-            try:
-                yield sesion.prompt("> ")
-            except KeyboardInterrupt:
-                continue
-            except EOFError:
-                return
-    else:
-        for linea in sys.stdin:
-            yield linea
+from dispensador.consola.app import correr
 
 
 def main() -> int:
-    print(bienvenida())
-    for linea in _leer_lineas():
-        resultado = procesar(linea)
-        if resultado.texto:
-            print(resultado.texto)
-        if not resultado.seguir:
-            break
-    return 0
+    parser = argparse.ArgumentParser(prog="python -m dispensador.consola",
+                                     description="Consola de pruebas de los módulos Argos.")
+    parser.add_argument("--serie", action="append", default=[], metavar="PUERTO",
+                        help="módulo por USB serie (COM5, /dev/ttyUSB0). Repetible: uno por ADU")
+    parser.add_argument("--tcp", action="append", default=[], metavar="HOST:PUERTO",
+                        help="módulo del simulador (localhost:7001). Repetible")
+    parser.add_argument("--log", type=Path, help="guarda todo el tráfico en un archivo .jsonl")
+    args = parser.parse_args()
+
+    destinos = [f"serie:{p}" for p in args.serie] + [f"tcp:{d}" for d in args.tcp]
+    try:
+        return asyncio.run(correr(destinos, args.log))
+    except KeyboardInterrupt:
+        return 0
 
 
 if __name__ == "__main__":
