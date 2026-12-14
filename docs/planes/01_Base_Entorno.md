@@ -40,7 +40,7 @@ Ninguno: solo infraestructura.
 
 ### Simulador
 - [x] `sim/main_sim.cpp`: argumentos `--tcp <puerto>`, `--cajon <n>`, `--adu <n>`, `--rol-cajon` y `--estado <archivo NVS>`. Un proceso por módulo (por ADU, decisión 004).
-- [x] Lanzador `sim/cajon.py` (o script): arranca los módulos de un cajón, por ejemplo 3 ADU en los puertos 7011 a 7013, con `--rol-cajon` en la ADU 1.
+- [x] Lanzador `scripts/sim_cajon.py` (fuera de `firmware/`: es una herramienta de la PC): arranca los módulos de un cajón, por ejemplo 3 ADU en los puertos 7011 a 7013, con `--rol-cajon` en la ADU 1.
 - [x] Imprime en stderr "simulador listo en puerto X" y se queda esperando una conexión.
 - [x] Capa mínima de sockets en `sim/hal_virtual/` que compile con Winsock (Windows, `-lws2_32`) y con POSIX (WSL/Linux): `#ifdef _WIN32` solo en ese archivo.
 

@@ -1,7 +1,9 @@
 """Lanzador del simulador: arranca un proceso por ADU de un cajón (decisión 004).
 
 Uso:
-    python sim/cajon.py [--cajon 1] [--adus 3] [--puerto-base 7011] [--estado-dir .pio/sim_estado]
+    python scripts/sim_cajon.py [--cajon 1] [--adus 3] [--puerto-base 7011] [--estado-dir <carpeta>]
+
+Requiere el simulador compilado (pio run -e sim, o scripts/sim.bat que compila antes).
 
 La ADU n escucha en puerto_base + n - 1; la ADU 1 tiene el rol de cajón.
 Ctrl+C detiene todos los módulos.
@@ -15,8 +17,8 @@ import sys
 import time
 from pathlib import Path
 
-RAIZ = Path(__file__).resolve().parent.parent
-EJECUTABLE = RAIZ / ".pio" / "build" / "sim" / ("argos_sim.exe" if sys.platform == "win32" else "argos_sim")
+FIRMWARE = Path(__file__).resolve().parent.parent / "firmware" / "esp32-dispensador"
+EJECUTABLE = FIRMWARE / ".pio" / "build" / "sim" / ("argos_sim.exe" if sys.platform == "win32" else "argos_sim")
 
 
 def main() -> int:
@@ -24,7 +26,7 @@ def main() -> int:
     parser.add_argument("--cajon", type=int, default=1)
     parser.add_argument("--adus", type=int, default=3, choices=range(1, 7))
     parser.add_argument("--puerto-base", type=int, default=7011)
-    parser.add_argument("--estado-dir", type=Path, default=RAIZ / ".pio" / "sim_estado")
+    parser.add_argument("--estado-dir", type=Path, default=FIRMWARE / ".pio" / "sim_estado")
     args = parser.parse_args()
 
     if not EJECUTABLE.exists():

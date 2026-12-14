@@ -9,7 +9,7 @@ cajones:
       - { adu: 1, serie: /dev/serial/by-id/usb-ADU1, rol_cajon: true }
       - { adu: 2, serie: /dev/serial/by-id/usb-ADU2 }
       - { adu: 3, serie: /dev/serial/by-id/usb-ADU3 }
-  # Con el simulador (python sim/cajon.py, en firmware/esp32-dispensador):
+  # Con el simulador (scripts\sim.bat cajon, o python scripts/sim_cajon.py):
   - cajon: 2
     modulos:
       - { adu: 1, tcp: "localhost:7011", rol_cajon: true }
