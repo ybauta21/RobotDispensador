@@ -1,42 +1,87 @@
 """Consola de pruebas interactiva (entregable del hito 1, fw §11.1).
 
-En el plan 01 solo arranca, muestra la versión y sale con `salir`. La conexión con los módulos
-(`--serie` / `--tcp`) llega en el plan 02.
+Uso: python -m dispensador.consola --serie COM5 [--serie COM6 ...] [--tcp localhost:7001 ...] [--log x.jsonl]
+
+Este módulo tiene solo el análisis de líneas (sin E/S), para probarlo sin terminal.
+La ejecución está en `app.py`.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import json
+import shlex
+from dataclasses import dataclass, field
+from typing import Any
 
 from dispensador import __version__
 
 AYUDA = """Comandos:
-  ayuda     muestra esta ayuda
-  version   versión de la consola
-  salir     termina la consola"""
+  ping [adu=N]                 ping al módulo activo (o al de esa ADU)
+  <cmd> k=v ...                cualquier orden; los valores se leen como JSON (números, listas, true...)
+  crudo <línea>                envía la línea tal cual, sin CRC ni op automático
+  crc on|off                   agregar o no el sufijo *XXXX a las órdenes
+  repetir <comando> <n>        envía n veces e informa respuestas, reintentos, pérdidas y tiempo medio
+  ping auto on|off [ms]        ping periódico a todos los módulos (2000 ms por defecto)
+  modulos                      módulos conectados
+  usar <cajon>.<adu>           elige el módulo activo, por ejemplo: usar 1.2
+  version | ayuda | salir"""
+
+COMANDOS_LOCALES = {"ayuda", "help", "?", "version", "salir", "exit", "quit", "crudo", "crc",
+                    "repetir", "modulos", "usar"}
 
 
 @dataclass
-class Resultado:
-    """Lo que la consola muestra tras un comando, y si sigue corriendo."""
+class Comando:
+    nombre: str
+    argumentos: list[str] = field(default_factory=list)  # palabras sueltas
+    parametros: dict[str, Any] = field(default_factory=dict)  # k=v
+    resto: str = ""  # texto después del nombre, sin tocar (para `crudo` y `repetir`)
 
-    texto: str
-    seguir: bool = True
+    @property
+    def es_local(self) -> bool:
+        if self.nombre == "ping" and self.argumentos[:1] == ["auto"]:
+            return True
+        return self.nombre in COMANDOS_LOCALES
+
+
+def valor(texto: str) -> Any:
+    """`3` → 3, `[1,2]` → lista, `true` → True; si no es JSON, queda como texto."""
+    try:
+        return json.loads(texto)
+    except json.JSONDecodeError:
+        return texto
+
+
+def parsear(linea: str) -> Comando | None:
+    """Separa nombre, palabras y parámetros k=v. Devuelve None para una línea vacía."""
+    linea = linea.strip()
+    if not linea:
+        return None
+    nombre, _, resto = linea.partition(" ")
+    resto = resto.strip()
+    if nombre in ("crudo", "repetir"):
+        return Comando(nombre, resto=resto)
+    try:
+        palabras = shlex.split(resto, posix=True)
+    except ValueError:
+        palabras = resto.split()
+    comando = Comando(nombre, resto=resto)
+    for palabra in palabras:
+        clave, igual, texto = palabra.partition("=")
+        if igual and clave:
+            comando.parametros[clave] = valor(texto)
+        else:
+            comando.argumentos.append(palabra)
+    return comando
+
+
+def separar_repeticion(resto: str) -> tuple[str, int]:
+    """`ping adu=2 1000` → ("ping adu=2", 1000)."""
+    comando, _, n = resto.rpartition(" ")
+    if not comando or not n.isdigit() or int(n) < 1:
+        raise ValueError("uso: repetir <comando> <n>")
+    return comando.strip(), int(n)
 
 
 def bienvenida() -> str:
     return f"Consola Argos {__version__}. Escribí 'ayuda' para ver los comandos."
-
-
-def procesar(linea: str) -> Resultado:
-    """Interpreta una línea de la consola. No hace E/S: se prueba sin terminal."""
-    comando = linea.strip()
-    if not comando:
-        return Resultado("")
-    if comando in ("salir", "exit", "quit"):
-        return Resultado("Hasta luego.", seguir=False)
-    if comando in ("ayuda", "help", "?"):
-        return Resultado(AYUDA)
-    if comando == "version":
-        return Resultado(__version__)
-    return Resultado(f"Comando desconocido: {comando.split()[0]}. Escribí 'ayuda'.")

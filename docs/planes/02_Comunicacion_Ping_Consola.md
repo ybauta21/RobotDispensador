@@ -31,39 +31,39 @@ El canal controlador ↔ módulo funcionando con el formato de la decisión 003:
 ## 4. Tareas
 
 ### Firmware: lógica (`argos_core/protocolo`)
-- [ ] Buffer de línea de 2048 bytes. Si se llena sin `\n`, se vacía y se resincroniza en el `\n` siguiente.
-- [ ] Sufijo CRC: separar `*XXXX` y verificar CRC-16/CCITT-FALSE. Con `protocolo_crc = false`, se aceptan líneas sin sufijo.
-- [ ] Parseo con ArduinoJson.
+- [x] Buffer de línea de 2048 bytes. Si se llena sin `\n`, se vacía y se resincroniza en el `\n` siguiente.
+- [x] Sufijo CRC: separar `*XXXX` y verificar CRC-16/CCITT-FALSE. Con `protocolo_crc = false`, se aceptan líneas sin sufijo.
+- [x] Parseo con ArduinoJson.
   - Línea inválida: descartar en silencio y contar en `lineas_descartadas`.
   - Validar `op` (texto de 1 a 32 caracteres), `cmd` y `cajon`.
   - Un mensaje para otro cajón se ignora.
-- [ ] Despachador: tabla `cmd → manejador`. Sin entrada → `error` + `orden_desconocida`.
-- [ ] Armado de respuestas: `op`, `cajon`, `estado`, y CRC siempre al emitir.
-- [ ] Cola de salida con **un único escritor**. Escribe solo lo que entra en el buffer TX, sin bloquear (Prot. §8.4).
-- [ ] `arranque_id`: contador en NVS que se incrementa en cada arranque.
-- [ ] Causa del reinicio desde el HAL `Sistema` (plan 01): `encendido`, `watchdog`, `caida_tension` o `reinicio_externo`. En el ESP32 clásico el botón EN da `ESP_RST_POWERON`, igual que un corte de alimentación: los dos se informan como `encendido` (Prot. §6). `reinicio_externo` queda para `ESP_RST_SW`.
-- [ ] `ping`: devuelve `protocolo`, `fw`, `compilado`, `encendido_ms`, `arranque_id`, `eventos_sin_ack` (0 hasta el plan 03) y `cola_max`.
+- [x] Despachador: tabla `cmd → manejador`. Sin entrada → `error` + `orden_desconocida`.
+- [x] Armado de respuestas: `op`, `cajon`, `estado`, y CRC siempre al emitir.
+- [x] Cola de salida con **un único escritor**. Escribe solo lo que entra en el buffer TX, sin bloquear (Prot. §8.4).
+- [x] `arranque_id`: contador en NVS que se incrementa en cada arranque.
+- [x] Causa del reinicio desde el HAL `Sistema` (plan 01): `encendido`, `watchdog`, `caida_tension` o `reinicio_externo`. En el ESP32 clásico el botón EN da `ESP_RST_POWERON`, igual que un corte de alimentación: los dos se informan como `encendido` (Prot. §6). `reinicio_externo` queda para `ESP_RST_SW`.
+- [x] `ping`: devuelve `protocolo`, `fw`, `compilado`, `encendido_ms`, `arranque_id`, `eventos_sin_ack` (0 hasta el plan 03) y `cola_max`.
 
 ### Firmware: driver
-- [ ] `TransporteUart`: `Serial.setRxBufferSize(4096)` y `setTxBufferSize(4096)` antes de `begin(115200)`.
-- [ ] Ningún `Serial.print` de depuración. Si hace falta depurar, por `Serial2` o con el macro `ARGOS_LOG` apagado en la versión de entrega.
+- [x] `TransporteUart`: `Serial.setRxBufferSize(4096)` y `setTxBufferSize(4096)` antes de `begin(115200)`.
+- [x] Ningún `Serial.print` de depuración. Si hace falta depurar, por `Serial2` o con el macro `ARGOS_LOG` apagado en la versión de entrega.
 
 ### Simulador
-- [ ] `TransporteTcp`: servidor TCP de un solo cliente, que acepta reconexiones. Un puerto por módulo (por ADU).
-- [ ] Opción `--crc-obligatorio`.
+- [x] `TransporteTcp`: servidor TCP de un solo cliente, que acepta reconexiones. Un puerto por módulo (por ADU).
+- [x] Opción `--crc-obligatorio`.
 
 ### Raspi (`placas/`)
-- [ ] `ndjson.py`: codificar y decodificar líneas, con CRC-16/CCITT-FALSE. Vector de prueba: `{"op":"a1","cmd":"ping","cajon":1}` → `39FB`.
-- [ ] `transporte.py`:
+- [x] `ndjson.py`: codificar y decodificar líneas, con CRC-16/CCITT-FALSE. Vector de prueba: `{"op":"a1","cmd":"ping","cajon":1}` → `39FB`.
+- [x] `transporte.py`:
   - `TransporteSerie` (pyserial, 115200, `dsrdtr=False`, `rtscts=False`, DTR/RTS en falso antes de abrir).
   - `TransporteTcp`.
-- [ ] `cliente.py`:
+- [x] `cliente.py`:
   - Tarea lectora única (asyncio).
   - Clasifica cada línea en evento, respuesta (por `op`) o basura (descartada, con log en DEBUG).
   - `enviar(cmd, **params)` genera el `op` (por ejemplo `uuid4().hex[:12]`), espera 500 ms y reintenta 3 veces con el mismo `op`.
   - Escritor con lock.
-- [ ] `modelos/`: `Orden`, `Respuesta` y `Evento` con pydantic. Campos extra permitidos.
-- [ ] Consola (`consola/`):
+- [x] `modelos/`: `Orden`, `Respuesta` y `Evento` con pydantic. Campos extra permitidos.
+- [x] Consola (`consola/`):
   - Conexión `--serie <puerto>` o `--tcp <host:puerto>`, repetibles: con un ESP32 por ADU (decisión 004) la consola abre varios módulos a la vez. Al conectar hace `ping` a cada uno y los nombra por su `cajon.adu` (por ejemplo `1.2`).
   - Ruteo: las órdenes con `adu=` van al módulo de esa ADU; las demás, al módulo activo (`usar 1.2`). Las órdenes `cajon.*` van al módulo con `rol_cajon` de ese cajón.
   - `modulos`: lista de módulos conectados con su puerto, `cajon`, `adu`, `rol_cajon` y estado.

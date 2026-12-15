@@ -16,6 +16,7 @@ namespace {
 
 constexpr uint32_t WATCHDOG_MS = 1000;      // ciclo principal colgado más de 1 s → reinicio (§9.3)
 constexpr uint32_t SERIE_BAUDIOS = 115200;  // §4
+constexpr size_t SERIE_BUFFER = 4096;       // RX y TX, para no perder bytes con el ciclo ocupado (Prot. §8.4)
 
 argos::hal_esp32::RelojEsp32 reloj;
 argos::hal_esp32::TransporteUart transporte(Serial);
@@ -52,8 +53,11 @@ void setup() {
     esp_log_level_set("*", ESP_LOG_NONE);
     apagarRadios();
     iniciarWatchdog();
+    Serial.setRxBufferSize(SERIE_BUFFER);  // antes de begin()
+    Serial.setTxBufferSize(SERIE_BUFFER);
     Serial.begin(SERIE_BAUDIOS);
     almacen.iniciar();
+    nucleo.iniciar();  // sube arranque_id y emite modulo.arranque
 }
 
 void loop() {

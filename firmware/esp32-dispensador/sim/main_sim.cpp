@@ -2,11 +2,13 @@
 // Un proceso por módulo, es decir, por ADU (decisión 004). Se conecta por TCP.
 //
 // Uso: argos_sim [--tcp <puerto>] [--cajon <n>] [--adu <n>] [--rol-cajon] [--estado <archivo>]
+//                [--crc-obligatorio]
 //   --tcp        puerto TCP en 127.0.0.1 (por defecto 7001)
 //   --cajon      cajón del módulo (1 a 32)
 //   --adu        ADU que controla el módulo (1 a 6)
 //   --rol-cajon  el módulo maneja además el cajón
 //   --estado     archivo JSON que hace de NVS entre ejecuciones
+//   --crc-obligatorio  rechaza las líneas sin sufijo *XXXX (protocolo_crc = true)
 
 #include <hal_virtual.h>
 #include <nucleo.h>
@@ -28,13 +30,14 @@ struct Argumentos {
     int cajon = 0;  // 0 = no se pasó: se conserva lo que haya en el almacén
     int adu = 0;
     bool rol_cajon = false;
+    bool crc_obligatorio = false;
     std::string estado;
 };
 
 void uso() {
     std::fprintf(stderr,
                  "Uso: argos_sim [--tcp <puerto>] [--cajon <n>] [--adu <n>] [--rol-cajon] "
-                 "[--estado <archivo>]\n");
+                 "[--estado <archivo>] [--crc-obligatorio]\n");
 }
 
 bool enRango(int valor, int minimo, int maximo) {
@@ -55,6 +58,8 @@ bool leerArgumentos(int argc, char** argv, Argumentos& args) {
             args.rol_cajon = true;
         } else if (std::strcmp(a, "--estado") == 0 && hay_valor) {
             args.estado = argv[++i];
+        } else if (std::strcmp(a, "--crc-obligatorio") == 0) {
+            args.crc_obligatorio = true;
         } else {
             return false;
         }
@@ -92,18 +97,16 @@ int main(int argc, char** argv) {
         return 1;
     }
 
-    int32_t cajon = 0;
-    int32_t adu = 0;
-    int32_t rol = 0;
-    almacen.leerEntero("cajon", cajon);
-    almacen.leerEntero("adu", adu);
-    almacen.leerEntero("rol_cajon", rol);
-    std::fprintf(stderr, "simulador listo en puerto %d (fw %s, cajon %d, adu %d%s)\n", args.puerto,
-                 ARGOS_FW_VERSION, static_cast<int>(cajon), static_cast<int>(adu),
-                 rol != 0 ? ", rol de cajon" : "");
-
     argos::hal::Hal hal{reloj, transporte, almacen, sistema};
-    argos::Nucleo nucleo(hal);
+    argos::ConfigNucleo config;
+    config.crc_obligatorio = args.crc_obligatorio;
+    argos::Nucleo nucleo(hal, config);
+    // Sin cliente conectado, modulo.arranque queda en la salida y se envía al conectarse.
+    nucleo.iniciar();
+    std::fprintf(stderr, "simulador listo en puerto %d (fw %s, cajon %d, adu %d%s%s)\n", args.puerto,
+                 ARGOS_FW_VERSION, static_cast<int>(nucleo.cajon()), static_cast<int>(nucleo.adu()),
+                 nucleo.rolCajon() ? ", rol de cajon" : "",
+                 args.crc_obligatorio ? ", CRC obligatorio" : "");
 
     const auto inicio = std::chrono::steady_clock::now();
     for (;;) {

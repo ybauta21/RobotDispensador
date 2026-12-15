@@ -103,7 +103,7 @@ void test_nucleo_tick_no_bloquea_y_vacia_la_entrada() {
 
     TEST_ASSERT_EQUAL_UINT32(2, nucleo.vueltas());
     TEST_ASSERT_EQUAL(0, transporte.disponibles());
-    TEST_ASSERT_TRUE(transporte.tomarSalida().empty());  // sin protocolo todavía, no responde
+    TEST_ASSERT_TRUE(transporte.tomarSalida().empty());  // 200 bytes sin '\n': no forman línea
 }
 
 int main() {
