@@ -33,6 +33,8 @@ class Modulo:
     adu: int | None = None
     rol_cajon: bool = False
     estado: str = "desconectado"  # conectado, desconectado, sin_respuesta
+    reconexion: asyncio.Task[None] | None = None  # una sola tarea de reconexión por módulo
+    ultimo_error: str = ""  # para no repetir el mismo aviso en cada reintento
 
     @property
     def nombre(self) -> str:
@@ -80,15 +82,20 @@ class Consola:
         for destino in self.destinos:
             modulo = Modulo(destino, Cliente(transportes.crear(destino)))
             self.modulos.append(modulo)
-            await self._conectar(modulo)
+            if not await self._conectar(modulo):
+                self._programar_reconexion(modulo)
             if self.activo is None:
                 self.activo = modulo
         if not self.modulos:
             self.mostrar("Sin módulos: usar --serie <puerto> o --tcp <host:puerto>.", AMARILLO)
 
     async def _conectar(self, modulo: Modulo) -> bool:
-        """Abre el transporte e identifica el módulo con `ping` (cajon 0 si todavía no se conoce)."""
+        """Abre el transporte e identifica el módulo con `ping` (cajon 0 si todavía no se conoce).
+
+        No programa reintentos: eso lo decide quien llama. Si falla, deja el transporte cerrado.
+        """
         cliente = modulo.cliente
+        await cliente.cerrar()  # por si quedó algo abierto de la conexión anterior
         cliente.con_crc = self.con_crc
         cliente.al_trafico = lambda sentido, linea, m=modulo: self._trafico(m, sentido, linea)
         cliente.al_evento = lambda evento, m=modulo: self._evento(m, evento)
@@ -96,15 +103,16 @@ class Consola:
         try:
             await cliente.abrir()
         except (OSError, TransporteCerrado) as error:
-            self.mostrar(f"[{modulo.destino}] no se pudo abrir: {error}", ROJO)
-            self._programar_reconexion(modulo)
+            self._avisar_error(modulo, f"[{modulo.destino}] no se pudo abrir: {error}")
             return False
         try:
             envio = await cliente.enviar("ping", cajon=modulo.cajon or 0)
         except (SinRespuesta, TransporteCerrado) as error:
-            modulo.estado = "sin_respuesta"
-            self.mostrar(f"[{modulo.destino}] abierto, pero no responde a ping: {error}", AMARILLO)
+            modulo.estado = "sin_respuesta"  # antes de cerrar: así _al_cerrarse no lo toma como caída
+            await cliente.cerrar()
+            self._avisar_error(modulo, f"[{modulo.destino}] abierto, pero no responde a ping: {error}")
             return False
+        modulo.ultimo_error = ""
         r = envio.respuesta
         modulo.cajon, modulo.adu = r.cajon, r.adu
         modulo.rol_cajon = bool(getattr(r, "rol_cajon", False))
@@ -115,8 +123,14 @@ class Consola:
                      f"(fw {getattr(r, 'fw', '?')}, arranque_id {getattr(r, 'arranque_id', '?')})")
         return True
 
+    def _avisar_error(self, modulo: Modulo, texto: str) -> None:
+        if texto != modulo.ultimo_error:
+            modulo.ultimo_error = texto
+            self.mostrar(texto, ROJO)
+
     def _al_cerrarse(self, modulo: Modulo) -> None:
-        if self._cerrando:
+        # Solo una caída de una conexión establecida; los cierres propios de _conectar no cuentan.
+        if self._cerrando or modulo.estado != "conectado":
             return
         modulo.estado = "desconectado"
         self.mostrar(f"[{modulo.nombre}] transporte cerrado; reintento cada {REINTENTO_CONEXION_S:.0f} s",
@@ -124,16 +138,19 @@ class Consola:
         self._programar_reconexion(modulo)
 
     def _programar_reconexion(self, modulo: Modulo) -> None:
+        """Reintenta cada 2 s hasta conectar. Nunca hay dos tareas de reconexión para el mismo módulo."""
+        if modulo.reconexion is not None and not modulo.reconexion.done():
+            return
+
         async def reconectar() -> None:
             while not self._cerrando:
                 await asyncio.sleep(REINTENTO_CONEXION_S)
-                await modulo.cliente.transporte.cerrar()
-                if await self._conectar(modulo) or modulo.estado == "sin_respuesta":
+                if await self._conectar(modulo):
                     return
 
-        tarea = asyncio.create_task(reconectar())
-        self._tareas.add(tarea)
-        tarea.add_done_callback(self._tareas.discard)
+        modulo.reconexion = asyncio.create_task(reconectar())
+        self._tareas.add(modulo.reconexion)
+        modulo.reconexion.add_done_callback(self._tareas.discard)
 
     def _evento(self, modulo: Modulo, evento: Evento) -> None:
         if evento.evento == "modulo.arranque":

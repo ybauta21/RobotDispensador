@@ -11,3 +11,6 @@ Thumbs.db
 # Documentos confidenciales
 *Convenio*
 *.egg-info/
+
+# Registros completos de las validaciones (pesados); en git va solo el extracto
+docs/planes/validaciones/val*_placa.jsonl

@@ -4,10 +4,11 @@ import asyncio
 
 import pytest
 
-from dispensador.consola import parsear, separar_repeticion
+from dispensador.consola import app, parsear, separar_repeticion
 from dispensador.consola.app import Consola, Modulo
+from dispensador.placas import ndjson
 from dispensador.placas.cliente import Cliente
-from dispensador.placas.transporte import TransporteTcp
+from dispensador.placas.transporte import Transporte, TransporteCerrado, TransporteTcp
 
 
 def test_parsear_parametros_como_json():
@@ -64,3 +65,65 @@ def test_usar_y_salir(capsys):
     salida = capsys.readouterr().out
     assert "Módulo activo: 1.3" in salida
     assert "no hay un módulo '9.9'" in salida
+
+
+class TransporteQueFalla(Transporte):
+    """Puerto que no abre las primeras `fallas` veces (USB recién enchufado) y después responde ping."""
+
+    nombre = "falso"
+
+    def __init__(self, fallas: int) -> None:
+        self.fallas = fallas
+        self.aperturas = 0
+        self.abiertos = 0  # aperturas simultáneas: nunca debe pasar de 1
+        self.max_abiertos = 0
+        self.entrada: asyncio.Queue = asyncio.Queue()
+
+    async def abrir(self):
+        self.aperturas += 1
+        if self.aperturas <= self.fallas:
+            raise OSError("Acceso denegado")
+        self.abiertos += 1
+        self.max_abiertos = max(self.max_abiertos, self.abiertos)
+
+    async def cerrar(self):
+        if self.abiertos:
+            self.abiertos -= 1
+            await self.entrada.put(None)
+
+    async def leer(self):
+        datos = await self.entrada.get()
+        if datos is None:
+            raise TransporteCerrado(self.nombre)
+        return datos
+
+    async def escribir(self, datos):
+        orden = ndjson.decodificar(datos)
+        await self.entrada.put(ndjson.codificar(
+            {"op": orden["op"], "cajon": 1, "adu": 1, "rol_cajon": True, "estado": "ok"}))
+
+
+def test_reconexion_con_una_sola_tarea_aunque_falle_varias_veces(monkeypatch, capsys):
+    monkeypatch.setattr(app, "REINTENTO_CONEXION_S", 0.01)
+
+    async def prueba():
+        transporte = TransporteQueFalla(fallas=6)
+        monkeypatch.setattr(app.transportes, "crear", lambda destino: transporte)
+        consola = Consola(["serie:COM3"], colores=False)
+        await consola.conectar_todos()
+        modulo = consola.modulos[0]
+        consola._programar_reconexion(modulo)  # una segunda llamada no crea otra tarea
+        for _ in range(200):
+            if modulo.estado == "conectado":
+                break
+            await asyncio.sleep(0.01)
+        assert modulo.estado == "conectado"
+        await asyncio.sleep(0.1)  # tiempo para que aparezca cualquier intento de más
+        assert modulo.estado == "conectado"
+        assert transporte.aperturas == 7  # 6 fallas + la buena: sin intentos en paralelo
+        assert transporte.max_abiertos == 1
+        await consola.cerrar()
+
+    asyncio.run(prueba())
+    salida = capsys.readouterr().out
+    assert salida.count("no se pudo abrir") == 1  # el mismo aviso no se repite
