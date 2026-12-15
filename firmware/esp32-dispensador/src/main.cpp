@@ -3,6 +3,7 @@
 // Ningún texto propio sale por el puerto serie: es solo del protocolo (§4).
 #include <Arduino.h>
 #include <esp_bt.h>
+#include <esp_log.h>
 #include <esp_task_wdt.h>
 #include <esp_wifi.h>
 
@@ -46,6 +47,9 @@ void iniciarWatchdog() {
 }  // namespace
 
 void setup() {
+    // El framework imprime sus propios mensajes por el mismo UART (por ejemplo, task_wdt cuando
+    // el watchdog no estaba iniciado). Se silencian todos: el puerto es solo del protocolo (§4).
+    esp_log_level_set("*", ESP_LOG_NONE);
     apagarRadios();
     iniciarWatchdog();
     Serial.begin(SERIE_BAUDIOS);
