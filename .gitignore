@@ -10,3 +10,4 @@ __pycache__/
 Thumbs.db
 # Documentos confidenciales
 *Convenio*
+*.egg-info/

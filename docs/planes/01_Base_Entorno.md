@@ -14,7 +14,7 @@ Esqueleto de código y herramientas para que todos los planes siguientes solo ag
 
 - **Depende de:** –
 - **Hardware:** ESP32 DevKit por USB, PC con Windows (VS Code + pioarduino), Raspi con `/opt/dispensador`.
-- **Requisito previo en la PC:** los entornos `native` y `sim` compilan con gcc/g++ del sistema, que hoy **no está instalado**. Opciones: MinGW-w64 (por ejemplo con MSYS2, `pacman -S mingw-w64-ucrt-x86_64-gcc`, y su `bin` en el PATH) o compilar `native`/`sim` desde WSL. Elegir una y anotarla en el registro de la validación.
+- **Requisito previo en la PC:** los entornos `native` y `sim` compilan con gcc/g++ del sistema, que hoy **no está instalado**. Opciones: MinGW-w64 (por ejemplo con MSYS2, `pacman -S mingw-w64-ucrt-x86_64-gcc`, y su `bin` en el PATH) o compilar `native`/`sim` desde WSL. **Elegido: MSYS2 UCRT64 (g++ 16.2.0)**, registro del 13/12/2026.
 - **Referencias:** `Argos_Diseno_Firmware_v0.2` §1 y §6, plan general §2, decisión 002.
 
 ## 3. Alcance de protocolo
@@ -24,37 +24,37 @@ Ninguno: solo infraestructura.
 ## 4. Tareas
 
 ### Firmware
-- [ ] `platformio.ini` con tres entornos:
+- [x] `platformio.ini` con tres entornos:
   - `esp32dev`: placa, con `-DARGOS_HAL_ESP32`.
   - `native`: pruebas con Unity.
   - `sim`: ejecutable del simulador, `build_src_filter` hacia `sim/`.
-- [ ] Estructura `lib/argos_core/`, `lib/hal/`, `src/hal_esp32/`, `sim/hal_virtual/`, `test/`.
-- [ ] Interfaces HAL iniciales: `Reloj` (`ms()`), `Transporte` (leer bytes disponibles, escribir), `Almacen` (NVS clave-valor), `Sistema` (causa del último reinicio y `reiniciar()`; en el ESP32 envuelve `esp_reset_reason()`, así `argos_core` no depende del SDK).
+- [x] Estructura `lib/argos_core/`, `lib/hal/`, `src/hal_esp32/`, `sim/`, `test/`. El HAL virtual quedó en `lib/hal_virtual/` (y no en `sim/hal_virtual/`) porque lo usan también las pruebas `native`; `sim/` tiene el ejecutable y el transporte TCP.
+- [x] Interfaces HAL iniciales: `Reloj` (`ms()`), `Transporte` (leer bytes disponibles, escribir), `Almacen` (NVS clave-valor), `Sistema` (causa del último reinicio y `reiniciar()`; en el ESP32 envuelve `esp_reset_reason()`, así `argos_core` no depende del SDK).
   - En ESP32: `millis()`, `Serial` y `Preferences`.
   - Virtuales: reloj controlable, TCP o stdin/stdout y archivo JSON.
-- [ ] `main.cpp`: inicializa el HAL y llama a `argos::Nucleo::tick()` en `loop()`, sin bloquear.
-- [ ] Deshabilitar WiFi y BT (§9.10): no se inicializan, y `esp_wifi_stop`/`esp_bt_controller_disable` por las dudas.
-- [ ] Watchdog de tareas activo (1 s) y brownout habilitado (§9.3).
-- [ ] `include/version.h` con versión de firmware y del protocolo, y fecha de compilación generada.
-- [ ] Mantener una librería HX711 estándar en `lib_deps` (con un HX711 por módulo sirve, decisión 004). Quitar Adafruit MCP23017. Agregar Adafruit NeoPixel cuando se necesite (plan 12).
+- [x] `main.cpp`: inicializa el HAL y llama a `argos::Nucleo::tick()` en `loop()`, sin bloquear.
+- [x] Deshabilitar WiFi y BT (§9.10): no se inicializan, y `esp_wifi_stop`/`esp_bt_controller_disable` por las dudas.
+- [x] Watchdog de tareas activo (1 s) y brownout habilitado (§9.3).
+- [x] `include/version.h` con versión de firmware y del protocolo, y fecha de compilación generada.
+- [x] Mantener una librería HX711 estándar en `lib_deps` (con un HX711 por módulo sirve, decisión 004). Quitar Adafruit MCP23017. Agregar Adafruit NeoPixel cuando se necesite (plan 12).
 
 ### Simulador
-- [ ] `sim/main_sim.cpp`: argumentos `--tcp <puerto>`, `--cajon <n>`, `--adu <n>`, `--rol-cajon` y `--estado <archivo NVS>`. Un proceso por módulo (por ADU, decisión 004).
-- [ ] Lanzador `sim/cajon.py` (o script): arranca los módulos de un cajón, por ejemplo 3 ADU en los puertos 7011 a 7013, con `--rol-cajon` en la ADU 1.
-- [ ] Imprime en stderr "simulador listo en puerto X" y se queda esperando una conexión.
-- [ ] Capa mínima de sockets en `sim/hal_virtual/` que compile con Winsock (Windows, `-lws2_32`) y con POSIX (WSL/Linux): `#ifdef _WIN32` solo en ese archivo.
+- [x] `sim/main_sim.cpp`: argumentos `--tcp <puerto>`, `--cajon <n>`, `--adu <n>`, `--rol-cajon` y `--estado <archivo NVS>`. Un proceso por módulo (por ADU, decisión 004).
+- [x] Lanzador `scripts/sim_cajon.py` (fuera de `firmware/`: es una herramienta de la PC): arranca los módulos de un cajón, por ejemplo 3 ADU en los puertos 7011 a 7013, con `--rol-cajon` en la ADU 1.
+- [x] Imprime en stderr "simulador listo en puerto X" y se queda esperando una conexión.
+- [x] Capa mínima de sockets en `sim/hal_virtual/` que compile con Winsock (Windows, `-lws2_32`) y con POSIX (WSL/Linux): `#ifdef _WIN32` solo en ese archivo.
 
 ### Raspi
-- [ ] Estructura de paquetes del plan general §2: `placas/`, `registro/`, `modelos/`, `config/`, `consola/`, `api/`.
-- [ ] Eliminar `raspi/sim/` (el simulador es C++).
-- [ ] `consola/__main__.py`: arranca, muestra la versión y sale con `salir`. La conexión real llega en el plan 02.
-- [ ] `config/ejemplo.yaml`: carro con N cajones, y por cada cajón `serie: /dev/ttyUSB0` o `tcp: localhost:7001`.
-- [ ] Dependencias: `pyserial`, `pydantic`, `pyyaml`, `fastapi` y `uvicorn` (ya están); `prompt_toolkit` para la consola.
+- [x] Estructura de paquetes del plan general §2: `placas/`, `registro/`, `modelos/`, `config/`, `consola/`, `api/`.
+- [x] Eliminar `raspi/sim/` (el simulador es C++).
+- [x] `consola/__main__.py`: arranca, muestra la versión y sale con `salir`. La conexión real llega en el plan 02.
+- [x] `config/ejemplo.yaml`: carro con N cajones y, por cajón, un módulo por ADU con `serie: /dev/serial/by-id/...` o `tcp: localhost:7011` (decisión 004).
+- [x] Dependencias: `pyserial`, `pydantic`, `pyyaml`, `fastapi` y `uvicorn` (ya están); `prompt_toolkit` para la consola.
 
 ### Scripts
-- [ ] `scripts/sim.bat` / `sim.sh`: compila y lanza el simulador.
-- [ ] `scripts/flash.bat`: `pio run -e esp32dev -t upload --upload-port COMx`.
-- [ ] `scripts/test.bat`: `pio test -e native` + `pytest`.
+- [x] `scripts/sim.bat` / `sim.sh`: compila y lanza el simulador.
+- [x] `scripts/flash.bat`: `pio run -e esp32dev -t upload --upload-port COMx`.
+- [x] `scripts/test.bat`: `pio test -e native` + `pytest`.
 
 ## 5. Pruebas automáticas
 

@@ -1,0 +1,5 @@
+{
+  "name": "hal_virtual",
+  "description": "HAL virtual de Argos para pruebas y simulador (solo PC)",
+  "platforms": "native"
+}
