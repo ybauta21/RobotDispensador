@@ -43,7 +43,9 @@ class LineaInvalida(ValueError):
 
 def decodificar(linea: bytes, crc_obligatorio: bool = False) -> dict[str, Any]:
     """Verifica el sufijo y devuelve el objeto JSON. `linea` puede traer `\\r\\n` o `\\n`."""
-    linea = linea.rstrip(b"\r\n")
+    # Al arrancar, el ESP32 manda un 0x00 suelto justo antes de su primera línea: se descarta
+    # (validación del plan 03). El CRC se verifica igual sobre el resto.
+    linea = linea.rstrip(b"\r\n").lstrip(b"\x00")
     if len(linea) > LINEA_MAX:
         raise LineaInvalida("línea más larga que el máximo")
     sufijo = _SUFIJO.search(linea)

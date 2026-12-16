@@ -22,3 +22,14 @@ python -m dispensador.consola --serie COM5
 ```
 
 Un `--serie` o `--tcp` por módulo (un ESP32 por ADU). Al conectar hace `ping` a cada uno y lo nombra `cajon.adu`. `ayuda` lista los comandos: `ping`, `<cmd> k=v`, `crudo`, `crc on|off`, `repetir`, `ping auto`, `modulos`, `usar`.
+
+### Eventos y registro local (plan 03)
+
+Los eventos se guardan en un registro inmutable (`--registro`, por defecto `registro.sqlite`; `--carro` da el nombre del carro). Al conectar, la consola pide `eventos.pendientes`; detecta huecos y duplicados y confirma con `eventos.ack` cada 1 s o cada 10 eventos.
+
+- `ack on|off`: confirmar o no (off: los eventos se acumulan en el módulo).
+- `pendientes`: pide el reenvío de lo no confirmado.
+- `registro ultimos [n]` y `registro verificar` (recalcula la cadena de hash).
+- `sim <orden>`: canal de control del simulador (`falla.desconexion seg=10`, `prueba n=5`, `prueba.auto ms=500|off`).
+
+El registro rechaza UPDATE y DELETE por triggers. Si alguien los saca y cambia un asiento, `registro verificar` informa el primer asiento roto. Borrar el último asiento no se detecta con la cadena sola: eso queda para la sincronización con el backend.

@@ -1,11 +1,29 @@
 #include "hal_esp32.h"
 
+#include <driver/uart.h>
 #include <esp_system.h>
 
 namespace argos {
 namespace hal_esp32 {
 
 // ---- TransporteUart ----
+
+// Margen para los encabezados que el driver agrega en el ring buffer de TX por cada write.
+constexpr size_t TX_MARGEN = 128;
+// Tope por write: acota cuánto puede tardar uno si el cálculo del margen quedara corto.
+constexpr size_t TX_MAX_POR_WRITE = 256;
+
+size_t TransporteUart::espacioEscritura() {
+    // No se usa availableForWrite(): con el ring buffer lleno devuelve el espacio del FIFO de
+    // hardware en lugar de 0, y el write siguiente bloquea hasta que el buffer se vacía. Con una
+    // ráfaga grande eso trabó el ciclo más de 1 s y disparó el watchdog (validación del plan 03).
+    size_t libre = 0;
+    if (uart_get_tx_buffer_free_size(UART_NUM_0, &libre) != ESP_OK || libre <= TX_MARGEN) {
+        return 0;
+    }
+    libre -= TX_MARGEN;
+    return libre < TX_MAX_POR_WRITE ? libre : TX_MAX_POR_WRITE;
+}
 
 size_t TransporteUart::escribir(const uint8_t* datos, size_t n) {
     // Nunca bloquea: escribe solo lo que entra en el buffer de TX (Prot. §8.4).

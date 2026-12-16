@@ -45,6 +45,30 @@ void iniciarWatchdog() {
     esp_task_wdt_add(nullptr);  // setup() y loop() corren en la misma tarea
 }
 
+#ifdef ARGOS_PRUEBAS
+// Botón BOOT del DevKit (GPIO 0, a masa al pulsar): un evento `prueba` por pulsación, para probar
+// la cola de eventos sin sensores (plan 03). Solo con -DARGOS_PRUEBAS: no va en la entrega.
+constexpr uint8_t PIN_BOOT = 0;
+constexpr uint32_t ANTIRREBOTE_MS = 50;
+
+void atenderBotonBoot() {
+    static bool estable_pulsado = false;
+    static bool ultimo_leido = false;
+    static uint32_t desde_ms = 0;
+    const bool pulsado = digitalRead(PIN_BOOT) == LOW;
+    const uint32_t ahora = millis();
+    if (pulsado != ultimo_leido) {
+        ultimo_leido = pulsado;
+        desde_ms = ahora;
+    } else if (pulsado != estable_pulsado && ahora - desde_ms >= ANTIRREBOTE_MS) {
+        estable_pulsado = pulsado;
+        if (pulsado) {
+            nucleo.eventoPrueba("boton");
+        }
+    }
+}
+#endif
+
 }  // namespace
 
 void setup() {
@@ -58,9 +82,15 @@ void setup() {
     Serial.begin(SERIE_BAUDIOS);
     almacen.iniciar();
     nucleo.iniciar();  // sube arranque_id y emite modulo.arranque
+#ifdef ARGOS_PRUEBAS
+    pinMode(PIN_BOOT, INPUT_PULLUP);
+#endif
 }
 
 void loop() {
+#ifdef ARGOS_PRUEBAS
+    atenderBotonBoot();
+#endif
     nucleo.tick();
     esp_task_wdt_reset();
 }

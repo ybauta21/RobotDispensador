@@ -19,7 +19,7 @@ public:
     explicit TransporteUart(HardwareSerial& serie) : serie_(serie) {}
     size_t disponibles() override { return static_cast<size_t>(serie_.available()); }
     size_t leer(uint8_t* destino, size_t max) override { return serie_.read(destino, max); }
-    size_t espacioEscritura() override { return static_cast<size_t>(serie_.availableForWrite()); }
+    size_t espacioEscritura() override;
     size_t escribir(const uint8_t* datos, size_t n) override;
 
 private:

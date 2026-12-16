@@ -1,4 +1,5 @@
-"""Ejecución de la consola: módulos, ruteo, tráfico en pantalla, log y reconexión (plan 02)."""
+"""Ejecución de la consola: módulos, ruteo, tráfico en pantalla, log y reconexión (plan 02);
+eventos con registro local, `ack` y `pendientes`, y canal de control del simulador (plan 03)."""
 
 from __future__ import annotations
 
@@ -16,10 +17,14 @@ from dispensador.consola import AYUDA, Comando, bienvenida, parsear, separar_rep
 from dispensador.modelos import Evento
 from dispensador.placas import transporte as transportes
 from dispensador.placas.cliente import Cliente, SinRespuesta
+from dispensador.placas.eventos import ProcesadorEventos
 from dispensador.placas.transporte import TransporteCerrado
+from dispensador.registro import Registro
 
 REINTENTO_CONEXION_S = 2.0
 PING_AUTO_MS = 2000
+SIM_CONTROL_DESPLAZAMIENTO = 1000  # el simulador escucha su canal de control en puerto + 1000
+SIM_CONTROL_TIMEOUT_S = 2.0
 
 # Colores ANSI (Windows Terminal y las terminales de Linux los entienden).
 GRIS, CIAN, ROJO, AMARILLO, NORMAL = "\x1b[90m", "\x1b[36m", "\x1b[31m", "\x1b[33m", "\x1b[0m"
@@ -35,6 +40,7 @@ class Modulo:
     estado: str = "desconectado"  # conectado, desconectado, sin_respuesta
     reconexion: asyncio.Task[None] | None = None  # una sola tarea de reconexión por módulo
     ultimo_error: str = ""  # para no repetir el mismo aviso en cada reintento
+    procesador: ProcesadorEventos | None = None  # sobrevive a las reconexiones
 
     @property
     def nombre(self) -> str:
@@ -42,8 +48,12 @@ class Modulo:
 
 
 class Consola:
-    def __init__(self, destinos: list[str], log: Path | None = None, colores: bool = True) -> None:
+    def __init__(self, destinos: list[str], log: Path | None = None, colores: bool = True,
+                 registro: Path | None = None, carro: str = "banco") -> None:
         self.destinos = destinos
+        # Sin registro (pruebas de la consola) los eventos solo se muestran: no hay ack.
+        self.registro: Registro | None = Registro(registro, carro) if registro else None
+        self.ack_activo = True
         self.modulos: list[Modulo] = []
         self.activo: Modulo | None = None
         self.con_crc = True
@@ -121,7 +131,27 @@ class Consola:
         rol = ", rol de cajón" if modulo.rol_cajon else ""
         self.mostrar(f"Conectado {modulo.destino} → módulo {modulo.nombre}{rol} "
                      f"(fw {getattr(r, 'fw', '?')}, arranque_id {getattr(r, 'arranque_id', '?')})")
+        await self._recuperar_eventos(modulo, r.arranque_id if hasattr(r, "arranque_id") else None)
         return True
+
+    async def _recuperar_eventos(self, modulo: Modulo, arranque_id: object) -> None:
+        """Al conectar: procesador del módulo y `eventos.pendientes` (Prot. §8.3)."""
+        if self.registro is None or modulo.cajon is None or modulo.adu is None:
+            return
+        p = modulo.procesador
+        if p is None or (p.cajon, p.adu) != (modulo.cajon, modulo.adu):
+            if p is not None:
+                await p.detener()
+            p = ProcesadorEventos(self.registro, modulo.cajon, modulo.adu, modulo.cliente.enviar,
+                                  avisar=lambda texto: self.mostrar(texto, AMARILLO))
+            p.ack_activo = self.ack_activo
+            modulo.procesador = p
+        p.iniciar()
+        if isinstance(arranque_id, int):
+            await p.fijar_arranque(arranque_id)
+        cantidad = await p.pedir_pendientes()
+        if cantidad:
+            self.mostrar(f"[{modulo.nombre}] {cantidad} evento(s) pendiente(s) de confirmar en el módulo")
 
     def _avisar_error(self, modulo: Modulo, texto: str) -> None:
         if texto != modulo.ultimo_error:
@@ -153,6 +183,8 @@ class Consola:
         modulo.reconexion.add_done_callback(self._tareas.discard)
 
     def _evento(self, modulo: Modulo, evento: Evento) -> None:
+        if modulo.procesador is not None:
+            modulo.procesador.recibir(evento)
         if evento.evento == "modulo.arranque":
             self.mostrar(f"[{modulo.nombre}] arrancó: causa {getattr(evento, 'causa', '?')}, "
                          f"arranque_id {getattr(evento, 'arranque_id', '?')}", AMARILLO)
@@ -205,6 +237,8 @@ class Consola:
         envio = await modulo.cliente.enviar(comando.nombre, **params)
         if envio.reintentos:
             self.mostrar(f"({envio.reintentos} reintento(s))", AMARILLO)
+        if modulo.procesador is not None:
+            await modulo.procesador.ver_respuesta(comando.nombre, envio.respuesta)
 
     async def _local(self, c: Comando) -> bool:
         if c.nombre in ("salir", "exit", "quit"):
@@ -230,7 +264,76 @@ class Consola:
             await self._repetir(c.resto)
         elif c.nombre == "ping":  # ping auto on|off [ms]
             self._ping_automatico(c.argumentos[1:])
+        elif c.nombre == "ack":
+            self._ack(c.argumentos)
+        elif c.nombre == "pendientes":
+            await self._pendientes()
+        elif c.nombre == "registro":
+            await self._registro(c.argumentos)
+        elif c.nombre == "sim":
+            await self._sim(c.resto)
         return True
+
+    def _ack(self, argumentos: list[str]) -> None:
+        if argumentos[:1] not in (["on"], ["off"]):
+            raise ValueError("uso: ack on|off")
+        self.ack_activo = argumentos[0] == "on"
+        for m in self.modulos:
+            if m.procesador is not None:
+                m.procesador.ack_activo = self.ack_activo
+        if self.ack_activo:
+            self.mostrar("ack automático encendido: se confirma lo registrado.")
+        else:
+            self.mostrar("ack automático apagado: los eventos se acumulan en el módulo.", AMARILLO)
+
+    async def _pendientes(self) -> None:
+        if self.activo is None or self.activo.procesador is None:
+            raise LookupError("no hay un módulo conectado con registro de eventos")
+        cantidad = await self.activo.procesador.pedir_pendientes()
+        if cantidad is None:
+            raise LookupError("eventos.pendientes sin respuesta")
+        self.mostrar(f"[{self.activo.nombre}] el módulo reenvía {cantidad} evento(s)")
+
+    async def _registro(self, argumentos: list[str]) -> None:
+        if self.registro is None:
+            raise LookupError("la consola corre sin registro (--registro)")
+        if argumentos[:1] == ["ultimos"]:
+            n = int(argumentos[1]) if len(argumentos) > 1 and argumentos[1].isdigit() else 20
+            asientos = await asyncio.to_thread(self.registro.ultimos, n)
+            if not asientos:
+                self.mostrar("Registro vacío.")
+            for a in asientos:
+                self.mostrar(f"{a.id:>6} {a.ts_local[11:23]} {a.cajon}.{a.adu} arranque {a.arranque_id} "
+                             f"seq {a.seq:<5} {a.tipo}")
+        elif argumentos[:1] == ["verificar"]:
+            revisados, roto = await asyncio.to_thread(self.registro.verificar)
+            if roto is None:
+                self.mostrar(f"Cadena íntegra: {revisados} asiento(s) en {self.registro.ruta}")
+            else:
+                self.mostrar(f"CADENA ROTA en el asiento {roto} (revisados {revisados}): "
+                             "fue modificado o borrado", ROJO)
+        else:
+            raise ValueError("uso: registro ultimos [n] | registro verificar")
+
+    async def _sim(self, orden: str) -> None:
+        """Manda una línea al canal de control del simulador del módulo activo."""
+        if self.activo is None or not self.activo.destino.startswith("tcp:"):
+            raise LookupError("sim solo sirve con un módulo del simulador (--tcp) como activo")
+        host, _, puerto = self.activo.destino[len("tcp:"):].rpartition(":")
+        host = "127.0.0.1" if host == "localhost" else host
+        try:
+            lector, escritor = await asyncio.wait_for(
+                asyncio.open_connection(host, int(puerto) + SIM_CONTROL_DESPLAZAMIENTO), SIM_CONTROL_TIMEOUT_S)
+            try:
+                escritor.write(orden.encode("utf-8") + b"\n")
+                await escritor.drain()
+                respuesta = await asyncio.wait_for(lector.readline(), SIM_CONTROL_TIMEOUT_S)
+            finally:
+                escritor.close()
+        except (OSError, asyncio.TimeoutError) as error:
+            raise LookupError(f"canal de control del simulador: {error or 'sin respuesta'}") from None
+        texto = respuesta.decode("utf-8", errors="replace").strip()
+        self.mostrar(f"[{self.activo.nombre}] sim: {texto}", ROJO if texto.startswith("error") else "")
 
     def _listar(self) -> None:
         if not self.modulos:
@@ -292,7 +395,9 @@ class Consola:
                     if m.estado != "conectado":
                         continue
                     try:
-                        await m.cliente.enviar("ping")
+                        envio = await m.cliente.enviar("ping")
+                        if m.procesador is not None:
+                            await m.procesador.ver_respuesta("ping", envio.respuesta)
                     except (SinRespuesta, TransporteCerrado) as error:
                         self.mostrar(f"[{m.nombre}] ping automático: {error}", ROJO)
 
@@ -306,7 +411,11 @@ class Consola:
         for tarea in list(self._tareas):
             tarea.cancel()
         for m in self.modulos:
+            if m.procesador is not None:
+                await m.procesador.detener()
             await m.cliente.cerrar()
+        if self.registro is not None:
+            self.registro.cerrar()
         if self._log is not None:
             self._log.close()
 
@@ -332,9 +441,10 @@ async def _lineas_de_entrada():
             yield linea
 
 
-async def correr(destinos: list[str], log: Path | None) -> int:
+async def correr(destinos: list[str], log: Path | None, registro: Path | None = None,
+                 carro: str = "banco") -> int:
     interactiva = sys.stdin.isatty() and sys.stdout.isatty()
-    consola = Consola(destinos, log, colores=sys.stdout.isatty())
+    consola = Consola(destinos, log, colores=sys.stdout.isatty(), registro=registro, carro=carro)
     print(bienvenida())
     if interactiva:
         from prompt_toolkit.patch_stdout import patch_stdout
