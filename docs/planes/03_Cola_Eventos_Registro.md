@@ -31,36 +31,39 @@ Ningún evento se pierde entre el módulo y el controlador, aunque se corte el c
 ## 4. Tareas
 
 ### Firmware: lógica (`argos_core/eventos`)
-- [ ] Cola circular de 256 eventos (constante de compilación), con el texto del evento ya armado o con una estructura compacta.
-- [ ] `seq` que arranca en 1 en cada arranque. `t_ms` desde el arranque.
-- [ ] Al emitir, el evento se agrega a la cola **y** se manda por la salida.
-- [ ] `eventos.ack{hasta_seq}`: saca de la cola todo lo que tenga `seq` ≤ `hasta_seq`. Responde `sin_ack`.
-- [ ] `eventos.pendientes`: responde `cantidad` y `arranque_id`, y después reenvía en orden los no confirmados, con su `seq` original. Se reenvían de a poco, intercalados con el ciclo, para no bloquear.
-- [ ] Desborde: se descarta el más viejo, se acumula la cantidad y se emite `eventos.perdidos`. Este evento nunca se descarta.
-- [ ] `ping` informa `eventos_sin_ack`.
+- [x] Cola circular de 256 eventos (constante de compilación), con el texto del evento ya armado o con una estructura compacta.
+- [x] `seq` que arranca en 1 en cada arranque. `t_ms` desde el arranque.
+- [x] Al emitir, el evento se agrega a la cola **y** se manda por la salida.
+- [x] `eventos.ack{hasta_seq}`: saca de la cola todo lo que tenga `seq` ≤ `hasta_seq`. Responde `sin_ack`.
+- [x] `eventos.pendientes`: responde `cantidad` y `arranque_id`, y después reenvía en orden los no confirmados, con su `seq` original. Se reenvían de a poco, intercalados con el ciclo, para no bloquear.
+- [x] Desborde: se descarta el más viejo, se acumula la cantidad y se emite `eventos.perdidos`. Este evento nunca se descarta.
+  - *Implementado:* `eventos.perdidos` ocupa un lugar de la cola. Si está llena, al emitirlo se descarta un evento más, y ese entra en la misma `cantidad` (con 300 eventos sin `ack`: 255 `prueba` + `eventos.perdidos{cantidad: 45}`). Así la cola nunca pasa de 256 y no se encadenan `perdidos`. Se emite uno por vuelta del ciclo, con lo acumulado.
+- [x] `ping` informa `eventos_sin_ack`.
 
 ### Firmware: driver
-- [ ] Botón BOOT como entrada con antirrebote, solo en `-DARGOS_PRUEBAS`.
+- [x] Botón BOOT como entrada con antirrebote, solo en `-DARGOS_PRUEBAS`.
 
 ### Simulador
-- [ ] Mismo núcleo.
-- [ ] Canal de control: `sim falla.desconexion seg=10` cierra el socket y sigue generando eventos internos.
+- [x] Mismo núcleo.
+- [x] Canal de control: `sim falla.desconexion seg=10` cierra el socket y sigue generando eventos internos.
+  - *Implementado:* el canal de control es un puerto TCP aparte (el del módulo + 1000) con órdenes de texto: `falla.desconexion seg=<n>`, `prueba n=<n>`, `prueba.auto ms=<t>|off`. Los eventos internos salen de `prueba.auto`.
 
 ### Raspi
-- [ ] `registro/`: SQLite en modo WAL, tabla de solo agregado `asientos(id, ts_local, carro, cajon, adu, arranque_id, seq, tipo, json, hash_prev, hash)`. `adu` identifica al módulo emisor (decisión 004): `seq` y `arranque_id` son por módulo.
+- [x] `registro/`: SQLite en modo WAL, tabla de solo agregado `asientos(id, ts_local, carro, cajon, adu, arranque_id, seq, tipo, json, hash_prev, hash)`. `adu` identifica al módulo emisor (decisión 004): `seq` y `arranque_id` son por módulo.
   - El hash es SHA-256 de `hash_prev` + todos los campos del asiento salvo `hash` (`id`, `ts_local`, `carro`, `cajon`, `adu`, `arranque_id`, `seq`, `tipo`, `json`), serializados en orden fijo. Así también se detecta un cambio en `seq`, `cajon` o `adu`.
   - Prohibidos UPDATE y DELETE, con triggers que fallan.
   - Comando `registro verificar`: recalcula la cadena.
-- [ ] `eventos.py`: procesador por módulo (`cajon`, `adu`).
+- [x] `eventos.py`: procesador por módulo (`cajon`, `adu`).
   - Último `seq` y `arranque_id` vigentes.
   - Hueco → pide `eventos.pendientes` de inmediato.
   - Duplicado por (`arranque_id`, `seq`) → se descarta.
   - Un `arranque_id` nuevo reinicia la secuencia esperada.
   - Un evento cuenta como procesado **cuando quedó en el registro**.
-- [ ] `ack` periódico: cada 1 s o cada 10 eventos, con el último `seq` registrado (Prot. §8.3).
-- [ ] Al conectar: pedir `eventos.pendientes`.
-- [ ] Cuando `ping` informa `eventos_sin_ack` > 0 sin eventos en tránsito, pedir `pendientes`.
-- [ ] Consola: `ack on|off` (para acumular adrede), `pendientes`, `registro ultimos 20` y `registro verificar`.
+- [x] `ack` periódico: cada 1 s o cada 10 eventos, con el último `seq` registrado (Prot. §8.3).
+  - *Implementado:* lo manda una sola tarea, con un solo `ack` en vuelo; un `ack` lento no frena el registro. Los eventos consecutivos que ya llegaron se registran en una sola transacción (un fsync por ráfaga). Un hueco que no se completa en 3 s (el módulo ya no los tiene) se acepta con un aviso. Como los eventos no traen `arranque_id`, se toma de `modulo.arranque`, de `ping` y de la respuesta a `pendientes`.
+- [x] Al conectar: pedir `eventos.pendientes`.
+- [x] Cuando `ping` informa `eventos_sin_ack` > 0 sin eventos en tránsito, pedir `pendientes`.
+- [x] Consola: `ack on|off` (para acumular adrede), `pendientes`, `registro ultimos 20` y `registro verificar`.
 
 ## 5. Pruebas automáticas
 
@@ -78,7 +81,7 @@ Ningún evento se pierde entre el módulo y el controlador, aunque se corte el c
 ## 6. Validación manual
 
 **Preparación:**
-- ESP32 por USB con firmware `-DARGOS_PRUEBAS`.
+- ESP32 por USB con firmware `-DARGOS_PRUEBAS` (`scripts\flash.bat COM3 pruebas`).
 - Consola con `--log val03.jsonl`.
 
 | # | Acción | Resultado esperado | ✔/✘ | Notas |
@@ -89,7 +92,7 @@ Ningún evento se pierde entre el módulo y el controlador, aunque se corte el c
 | 4 | `ack off` y pulsar BOOT 5 veces | 5 eventos. `ping` informa `eventos_sin_ack: 5` | | |
 | 5 | Cerrar la consola, pulsar BOOT 20 veces y reabrir la consola | Al conectar, la consola pide `pendientes` y llegan los 25 (5 + 20) en orden y sin repetir en el registro | | |
 | 6 | `registro ultimos 30` | Los 25 eventos, una sola vez cada uno | | |
-| 7 | `servicio.evento_prueba n=300` con `ack off` | Llegan 300 eventos y después `eventos.perdidos` con `cantidad: 44` (o según lo pendiente) | | |
+| 7 | `servicio.evento_prueba n=300` con `ack off` | Llegan 300 eventos y después `eventos.perdidos` con `cantidad: 45` (o según lo pendiente; ver §4) | | |
 | 8 | `ack on` | `ping` → `eventos_sin_ack: 0` | | |
 | 9 | Prueba 34 (versión de banco): con `ack off`, pulsar BOOT 40 veces sin mirar; después `pendientes` | Llegan 40 en orden con su `seq`. Con `ack` salen de la cola | | |
 | 10 | Pulsar EN con eventos sin confirmar | `modulo.arranque` con `arranque_id` nuevo y `seq: 1`. Los no confirmados del arranque anterior se perdieron, como define la spec. La consola lo marca | | |

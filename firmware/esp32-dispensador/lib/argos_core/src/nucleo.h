@@ -1,13 +1,15 @@
 #pragma once
 // Núcleo de la lógica del módulo: un único ciclo sin esperas bloqueantes.
 // Plan 02: framing NDJSON + CRC, despacho de órdenes, `ping` y evento `modulo.arranque`.
-// La cola de eventos, la configuración y las secuencias se suman plan a plan.
+// Plan 03: cola de eventos con `seq`, `eventos.ack` y `eventos.pendientes`.
+// La configuración y las secuencias se suman plan a plan.
 
 #include <ArduinoJson.h>
 #include <hal.h>
 
 #include <string>
 
+#include "eventos/cola.h"
 #include "protocolo/marco.h"
 #include "protocolo/salida.h"
 
@@ -20,7 +22,7 @@ struct ConfigNucleo {
 
 class Nucleo {
 public:
-    static constexpr uint32_t COLA_EVENTOS_MAX = 256;  // se informa en `ping` (cola: plan 03)
+    static constexpr uint32_t COLA_EVENTOS_MAX = eventos::Cola::CAPACIDAD;  // se informa en `ping`
 
     explicit Nucleo(hal::Hal& hal, ConfigNucleo config = {});
 
@@ -35,6 +37,11 @@ public:
     int32_t cajon() const { return cajon_; }
     int32_t adu() const { return adu_; }
     bool rolCajon() const { return rol_cajon_; }
+    uint32_t eventosSinAck() const { return static_cast<uint32_t>(cola_.cantidad()); }
+#ifdef ARGOS_PRUEBAS
+    // Evento `prueba` para probar la cola sin sensores (botón BOOT, simulador). No va en la entrega.
+    void eventoPrueba(const char* origen);
+#endif
     // Líneas inválidas descartadas en silencio (CRC, JSON, largo, `op` ilegible). Prot. §8.1.
     uint32_t lineasDescartadas() const {
         return lineas_descartadas_ + receptor_.descartadasPorLargo();
@@ -52,6 +59,11 @@ private:
     const Orden* buscarOrden(const char* cmd) const;
 
     void ordenPing(JsonObjectConst orden, const char* op);
+    void ordenEventosAck(JsonObjectConst orden, const char* op);
+    void ordenEventosPendientes(JsonObjectConst orden, const char* op);
+#ifdef ARGOS_PRUEBAS
+    void ordenEventoPrueba(JsonObjectConst orden, const char* op);
+#endif
 
     // Respuesta con el encabezado común: op, cajon, adu.
     void encabezado(JsonDocument& doc, const char* op) const;
@@ -59,6 +71,12 @@ private:
     void enviar(const JsonDocument& doc);
     // Evento con el encabezado común: evento, cajon, adu, seq, t_ms.
     void encabezadoEvento(JsonDocument& doc, const char* evento);
+    // Guarda el evento en la cola (con el seq que le dio encabezadoEvento) y lo manda.
+    void emitir(const JsonDocument& evento, bool protegido = false);
+    // Si hubo desborde, emite `eventos.perdidos` (Prot. §6). Se llama una vez por tick.
+    void emitirPerdidos();
+    // Reenvía de a poco lo pedido con `eventos.pendientes`, sin llenar la salida.
+    void reenviar();
 
     static const Orden ORDENES[];
 
@@ -71,7 +89,10 @@ private:
     int32_t adu_ = 1;
     bool rol_cajon_ = true;
     uint32_t arranque_id_ = 0;
-    uint32_t seq_ = 0;  // hasta el plan 03 solo lo usa modulo.arranque
+    eventos::Cola cola_;
+    uint32_t seq_ = 0;  // arranca en 1 en cada arranque (modulo.arranque)
+    bool reenviando_ = false;
+    uint32_t reenvio_desde_seq_ = 0;  // próximo seq a reenviar
     uint32_t vueltas_ = 0;
     uint32_t lineas_descartadas_ = 0;
 };

@@ -1,4 +1,4 @@
-// Pruebas del plan 02: CRC, framing NDJSON, despacho, `ping` y `modulo.arranque`.
+// Pruebas del plan 02 (protocolo): CRC, framing NDJSON, despacho, `ping` y `modulo.arranque`.
 #include <ArduinoJson.h>
 #include <hal_virtual.h>
 #include <nucleo.h>
@@ -161,7 +161,7 @@ void test_ping_responde_campos_completos() {
     TEST_ASSERT_TRUE(r["compilado"].is<const char*>());
     TEST_ASSERT_EQUAL_UINT32(88123, r["encendido_ms"].as<uint32_t>());
     TEST_ASSERT_EQUAL(1, r["arranque_id"].as<int>());
-    TEST_ASSERT_EQUAL(0, r["eventos_sin_ack"].as<int>());
+    TEST_ASSERT_EQUAL(1, r["eventos_sin_ack"].as<int>());  // modulo.arranque sin confirmar
     TEST_ASSERT_EQUAL(256, r["cola_max"].as<int>());
 }
 

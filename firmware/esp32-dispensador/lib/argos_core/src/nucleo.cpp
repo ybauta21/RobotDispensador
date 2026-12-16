@@ -11,6 +11,12 @@ namespace {
 constexpr size_t OP_MAX = 32;              // largo máximo de `op` (Prot. §1)
 constexpr size_t BYTES_POR_TICK = 512;     // límite de lectura por vuelta, para no frenar el ciclo
 constexpr int32_t CAJON_IDENTIFICACION = 0;
+// El reenvío de `eventos.pendientes` agrega líneas solo mientras la salida tenga menos que esto:
+// así no la llena (y no descarta respuestas) ni frena el ciclo.
+constexpr size_t REENVIO_UMBRAL_BYTES = 1024;
+#ifdef ARGOS_PRUEBAS
+constexpr int32_t EVENTO_PRUEBA_MAX = 1000;
+#endif
 
 const char* textoCausa(hal::CausaArranque causa) {
     switch (causa) {
@@ -31,6 +37,11 @@ const char* textoCausa(hal::CausaArranque causa) {
 // Tabla de órdenes: cmd → manejador. Se suman órdenes plan a plan.
 const Nucleo::Orden Nucleo::ORDENES[] = {
     {"ping", &Nucleo::ordenPing, true},
+    {"eventos.ack", &Nucleo::ordenEventosAck, false},
+    {"eventos.pendientes", &Nucleo::ordenEventosPendientes, false},
+#ifdef ARGOS_PRUEBAS
+    {"servicio.evento_prueba", &Nucleo::ordenEventoPrueba, false},
+#endif
 };
 
 Nucleo::Nucleo(hal::Hal& hal, ConfigNucleo config)
@@ -54,7 +65,7 @@ void Nucleo::iniciar() {
     evento["version"] = ARGOS_FW_VERSION;
     evento["causa"] = textoCausa(hal_.sistema.causaArranque());
     evento["arranque_id"] = arranque_id_;
-    enviar(evento);
+    emitir(evento);
 }
 
 void Nucleo::tick() {
@@ -75,6 +86,8 @@ void Nucleo::tick() {
         }
     }
 
+    emitirPerdidos();
+    reenviar();
     salida_.vaciar();
 }
 
@@ -146,9 +159,95 @@ void Nucleo::ordenPing(JsonObjectConst, const char* op) {
     respuesta["compilado"] = ARGOS_COMPILADO;
     respuesta["encendido_ms"] = hal_.reloj.ms();
     respuesta["arranque_id"] = arranque_id_;
-    respuesta["eventos_sin_ack"] = 0;  // la cola de eventos llega en el plan 03
+    respuesta["eventos_sin_ack"] = cola_.cantidad();
     respuesta["cola_max"] = COLA_EVENTOS_MAX;
     enviar(respuesta);
+}
+
+void Nucleo::ordenEventosAck(JsonObjectConst orden, const char* op) {
+    if (!orden["hasta_seq"].is<uint32_t>()) {
+        responderError(op, "parametro_invalido", "hasta_seq");
+        return;
+    }
+    cola_.confirmar(orden["hasta_seq"].as<uint32_t>());
+    JsonDocument respuesta;
+    encabezado(respuesta, op);
+    respuesta["estado"] = "ok";
+    respuesta["sin_ack"] = cola_.cantidad();
+    enviar(respuesta);
+}
+
+void Nucleo::ordenEventosPendientes(JsonObjectConst, const char* op) {
+    JsonDocument respuesta;
+    encabezado(respuesta, op);
+    respuesta["estado"] = "ok";
+    respuesta["arranque_id"] = arranque_id_;
+    respuesta["cantidad"] = cola_.cantidad();
+    enviar(respuesta);
+    // Un pedido nuevo reinicia el reenvío desde el más viejo.
+    reenviando_ = true;
+    reenvio_desde_seq_ = 0;
+}
+
+#ifdef ARGOS_PRUEBAS
+void Nucleo::ordenEventoPrueba(JsonObjectConst orden, const char* op) {
+    const int32_t n = orden["n"].is<int32_t>() ? orden["n"].as<int32_t>() : 0;
+    if (n < 1 || n > EVENTO_PRUEBA_MAX) {
+        responderError(op, "parametro_invalido", "n");
+        return;
+    }
+    JsonDocument respuesta;
+    encabezado(respuesta, op);
+    respuesta["estado"] = "ok";
+    enviar(respuesta);
+    for (int32_t i = 0; i < n; ++i) {
+        eventoPrueba("orden");
+    }
+}
+
+void Nucleo::eventoPrueba(const char* origen) {
+    JsonDocument evento;
+    encabezadoEvento(evento, "prueba");
+    evento["origen"] = origen;
+    emitir(evento);
+}
+#endif
+
+void Nucleo::emitir(const JsonDocument& evento, bool protegido) {
+    std::string json;
+    serializeJson(evento, json);
+    cola_.agregar(seq_, json.data(), json.size(), protegido);
+    salida_.enviar(json);
+}
+
+void Nucleo::emitirPerdidos() {
+    if (cola_.perdidos() == 0) {
+        return;
+    }
+    // El lugar para este evento se hace antes de contar: así el descartado entra en esta misma
+    // cantidad y no hace falta otro `eventos.perdidos` después.
+    cola_.hacerLugar();
+    JsonDocument evento;
+    encabezadoEvento(evento, "eventos.perdidos");
+    evento["cantidad"] = cola_.tomarPerdidos();
+    emitir(evento, true);
+}
+
+void Nucleo::reenviar() {
+    while (reenviando_ && salida_.pendientes() < REENVIO_UMBRAL_BYTES) {
+        // La cola está ordenada por seq; se busca el primero que falta reenviar.
+        size_t i = 0;
+        while (i < cola_.cantidad() && cola_.en(i).seq < reenvio_desde_seq_) {
+            ++i;
+        }
+        if (i == cola_.cantidad()) {
+            reenviando_ = false;
+            return;
+        }
+        const eventos::Cola::Entrada& e = cola_.en(i);
+        salida_.enviar(std::string(e.texto, e.largo));
+        reenvio_desde_seq_ = e.seq + 1;
+    }
 }
 
 void Nucleo::encabezado(JsonDocument& doc, const char* op) const {

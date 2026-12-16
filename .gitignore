@@ -1,4 +1,8 @@
 # Python
+# Registro local de eventos de la consola (datos de prueba)
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
 __pycache__/
 *.pyc
 .venv/

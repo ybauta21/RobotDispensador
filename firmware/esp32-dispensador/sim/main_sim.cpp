@@ -9,6 +9,13 @@
 //   --rol-cajon  el módulo maneja además el cajón
 //   --estado     archivo JSON que hace de NVS entre ejecuciones
 //   --crc-obligatorio  rechaza las líneas sin sufijo *XXXX (protocolo_crc = true)
+//
+// Canal de control (fallas y entradas simuladas): TCP en <puerto> + 1000, una línea de texto por
+// orden, responde una línea "ok ..." o "error ...". La consola lo usa con `sim <orden> k=v`.
+//   falla.desconexion seg=<n>   corta la conexión del protocolo n segundos; el núcleo sigue
+//   prueba n=<n>                genera n eventos `prueba` (origen "sim")
+//   prueba.auto ms=<t> | off    un evento `prueba` cada t ms
+//   ayuda
 
 #include <hal_virtual.h>
 #include <nucleo.h>
@@ -17,6 +24,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <map>
+#include <sstream>
 #include <string>
 #include <thread>
 
@@ -24,6 +33,17 @@
 #include "version.h"
 
 namespace {
+
+constexpr int PUERTO_CONTROL_DESPLAZAMIENTO = 1000;
+
+// Estado de las fallas y entradas que maneja el canal de control.
+struct Control {
+    argos::sim::TransporteTcp canal;
+    std::string linea;
+    uint32_t desconexion_hasta_ms = 0;  // 0 = sin falla de desconexión
+    uint32_t prueba_auto_ms = 0;         // 0 = apagado
+    uint32_t proxima_prueba_ms = 0;
+};
 
 struct Argumentos {
     int puerto = 7001;
@@ -68,6 +88,90 @@ bool leerArgumentos(int argc, char** argv, Argumentos& args) {
            (args.adu == 0 || enRango(args.adu, 1, 6));
 }
 
+// Interpreta una orden del canal de control y devuelve la respuesta (sin '\n').
+std::string ordenControl(const std::string& linea, Control& control, argos::Nucleo& nucleo,
+                         argos::sim::TransporteTcp& protocolo, uint32_t ahora_ms) {
+    std::istringstream entrada(linea);
+    std::string orden;
+    entrada >> orden;
+    std::map<std::string, std::string> parametros;
+    for (std::string palabra; entrada >> palabra;) {
+        const size_t igual = palabra.find('=');
+        if (igual == std::string::npos) {
+            parametros[palabra] = "";
+        } else {
+            parametros[palabra.substr(0, igual)] = palabra.substr(igual + 1);
+        }
+    }
+    auto entero = [&](const char* clave, int& valor) {
+        auto it = parametros.find(clave);
+        if (it == parametros.end()) return false;
+        valor = std::atoi(it->second.c_str());
+        return true;
+    };
+
+    int valor = 0;
+    if (orden == "falla.desconexion") {
+        if (!entero("seg", valor) || valor < 1 || valor > 3600) return "error: falta seg=<1..3600>";
+        control.desconexion_hasta_ms = ahora_ms + static_cast<uint32_t>(valor) * 1000;
+        protocolo.rechazar(true);
+        return "ok: conexion cortada " + std::to_string(valor) + " s";
+    }
+    if (orden == "prueba") {
+        if (!entero("n", valor) || valor < 1 || valor > 1000) return "error: falta n=<1..1000>";
+        for (int i = 0; i < valor; ++i) nucleo.eventoPrueba("sim");
+        return "ok: " + std::to_string(valor) + " eventos prueba";
+    }
+    if (orden == "prueba.auto") {
+        if (parametros.count("off")) {
+            control.prueba_auto_ms = 0;
+            return "ok: prueba.auto apagado";
+        }
+        if (!entero("ms", valor) || valor < 10) return "error: falta ms=<10 o mas> u off";
+        control.prueba_auto_ms = static_cast<uint32_t>(valor);
+        control.proxima_prueba_ms = ahora_ms + control.prueba_auto_ms;
+        return "ok: un evento prueba cada " + std::to_string(valor) + " ms";
+    }
+    if (orden == "ayuda" || orden.empty()) {
+        return "ok: falla.desconexion seg=<n> | prueba n=<n> | prueba.auto ms=<t>|off";
+    }
+    return "error: orden desconocida '" + orden + "' (ver ayuda)";
+}
+
+// Lee el canal de control, ejecuta las órdenes y aplica las fallas que dependen del tiempo.
+void atenderControl(Control& control, argos::Nucleo& nucleo, argos::sim::TransporteTcp& protocolo,
+                    uint32_t ahora_ms) {
+    control.canal.atender();
+    uint8_t bloque[256];
+    while (control.canal.disponibles() > 0) {
+        const size_t leidos = control.canal.leer(bloque, sizeof(bloque));
+        if (leidos == 0) break;
+        for (size_t i = 0; i < leidos; ++i) {
+            const char c = static_cast<char>(bloque[i]);
+            if (c == '\r') continue;
+            if (c != '\n') {
+                if (control.linea.size() < 512) control.linea += c;
+                continue;
+            }
+            const std::string respuesta =
+                ordenControl(control.linea, control, nucleo, protocolo, ahora_ms) + "\n";
+            std::fprintf(stderr, "control: %s -> %s", control.linea.c_str(), respuesta.c_str());
+            control.canal.escribir(reinterpret_cast<const uint8_t*>(respuesta.data()), respuesta.size());
+            control.linea.clear();
+        }
+    }
+
+    if (control.desconexion_hasta_ms != 0 && ahora_ms >= control.desconexion_hasta_ms) {
+        control.desconexion_hasta_ms = 0;
+        protocolo.rechazar(false);
+        std::fprintf(stderr, "control: fin de falla.desconexion\n");
+    }
+    if (control.prueba_auto_ms != 0 && ahora_ms >= control.proxima_prueba_ms) {
+        nucleo.eventoPrueba("sim");
+        control.proxima_prueba_ms = ahora_ms + control.prueba_auto_ms;
+    }
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -97,14 +201,21 @@ int main(int argc, char** argv) {
         return 1;
     }
 
+    Control control;
+    const int puerto_control = args.puerto + PUERTO_CONTROL_DESPLAZAMIENTO;
+    if (puerto_control > 65535 || !control.canal.escuchar(static_cast<uint16_t>(puerto_control))) {
+        std::fprintf(stderr, "No se pudo abrir el puerto de control TCP %d\n", puerto_control);
+        return 1;
+    }
+
     argos::hal::Hal hal{reloj, transporte, almacen, sistema};
     argos::ConfigNucleo config;
     config.crc_obligatorio = args.crc_obligatorio;
     argos::Nucleo nucleo(hal, config);
     // Sin cliente conectado, modulo.arranque queda en la salida y se envía al conectarse.
     nucleo.iniciar();
-    std::fprintf(stderr, "simulador listo en puerto %d (fw %s, cajon %d, adu %d%s%s)\n", args.puerto,
-                 ARGOS_FW_VERSION, static_cast<int>(nucleo.cajon()), static_cast<int>(nucleo.adu()),
+    std::fprintf(stderr, "simulador listo en puerto %d, control %d (fw %s, cajon %d, adu %d%s%s)\n",
+                 args.puerto, puerto_control, ARGOS_FW_VERSION, static_cast<int>(nucleo.cajon()), static_cast<int>(nucleo.adu()),
                  nucleo.rolCajon() ? ", rol de cajon" : "",
                  args.crc_obligatorio ? ", CRC obligatorio" : "");
 
@@ -113,6 +224,7 @@ int main(int argc, char** argv) {
         const auto transcurrido = std::chrono::steady_clock::now() - inicio;
         reloj.fijar(static_cast<uint32_t>(
             std::chrono::duration_cast<std::chrono::milliseconds>(transcurrido).count()));
+        atenderControl(control, nucleo, transporte, reloj.ms());
         transporte.atender();
         nucleo.tick();
         std::this_thread::sleep_for(std::chrono::milliseconds(1));

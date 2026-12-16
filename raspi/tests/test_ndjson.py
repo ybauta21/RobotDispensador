@@ -28,6 +28,11 @@ def test_decodificar_con_y_sin_sufijo():
     assert ndjson.decodificar(PING) == esperado
 
 
+def test_decodificar_ignora_nul_del_arranque():
+    # El ESP32 manda un 0x00 antes del `modulo.arranque` (visto en placa, plan 03).
+    assert ndjson.decodificar(b"\x00" + PING + b"*39FB\n") == {"op": "a1", "cmd": "ping", "cajon": 1}
+
+
 @pytest.mark.parametrize(
     "linea, obligatorio",
     [

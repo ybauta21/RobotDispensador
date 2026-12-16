@@ -83,10 +83,21 @@ void TransporteTcp::atender() {
         return;
     }
     cerrarCliente();
+    if (rechazando_) {
+        CERRAR_SOCKET(nuevo);
+        return;
+    }
     cliente_ = nuevo;
     noBloqueante(cliente_);
     int si = 1;
     setsockopt(cliente_, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<const char*>(&si), sizeof(si));
+}
+
+void TransporteTcp::rechazar(bool si) {
+    rechazando_ = si;
+    if (si) {
+        cerrarCliente();
+    }
 }
 
 bool TransporteTcp::conectado() const {

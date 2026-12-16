@@ -1,6 +1,7 @@
 """Consola de pruebas interactiva (entregable del hito 1, fw §11.1).
 
 Uso: python -m dispensador.consola --serie COM5 [--serie COM6 ...] [--tcp localhost:7001 ...] [--log x.jsonl]
+     [--registro registro.sqlite] [--carro banco]
 
 Este módulo tiene solo el análisis de líneas (sin E/S), para probarlo sin terminal.
 La ejecución está en `app.py`.
@@ -22,12 +23,18 @@ AYUDA = """Comandos:
   crc on|off                   agregar o no el sufijo *XXXX a las órdenes
   repetir <comando> <n>        envía n veces e informa respuestas, reintentos, pérdidas y tiempo medio
   ping auto on|off [ms]        ping periódico a todos los módulos (2000 ms por defecto)
+  ack on|off                   confirmar o no los eventos registrados (off: se acumulan en el módulo)
+  pendientes                   pide al módulo activo que reenvíe los eventos sin confirmar
+  registro ultimos [n]         últimos n asientos del registro local (20 por defecto)
+  registro verificar           recalcula la cadena de hash del registro
+  sim <orden> k=v              canal de control del simulador: falla.desconexion seg=10,
+                               prueba n=5, prueba.auto ms=500|off, ayuda
   modulos                      módulos conectados
   usar <cajon>.<adu>           elige el módulo activo, por ejemplo: usar 1.2
   version | ayuda | salir"""
 
 COMANDOS_LOCALES = {"ayuda", "help", "?", "version", "salir", "exit", "quit", "crudo", "crc",
-                    "repetir", "modulos", "usar"}
+                    "repetir", "modulos", "usar", "ack", "pendientes", "registro", "sim"}
 
 
 @dataclass
@@ -59,7 +66,7 @@ def parsear(linea: str) -> Comando | None:
         return None
     nombre, _, resto = linea.partition(" ")
     resto = resto.strip()
-    if nombre in ("crudo", "repetir"):
+    if nombre in ("crudo", "repetir", "sim"):
         return Comando(nombre, resto=resto)
     try:
         palabras = shlex.split(resto, posix=True)
